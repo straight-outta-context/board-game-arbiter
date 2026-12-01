@@ -1,0 +1,70 @@
+# First-Time Setup
+
+1. Create an AWS account at https://aws.amazon.com and sign in as the root user. Creating an Organization in step 4 moves the account to the Paid plan, and any Free plan credits are lost. If you have credits you want to use, use them before step 4.
+2. Turn on MFA for the root user. Open the account menu in the top right, choose Security credentials, and assign an MFA device.
+3. Pick a region in the top right of the console. We use US East (N. Virginia), which is us-east-1. You can pick another region, but make sure Amazon Bedrock is available there, and use that same region in every step below and in Terraform.
+4. Open AWS Organizations and choose Create an organization. Keep all features turned on.
+5. Open IAM Identity Center and choose Enable. This sets up the sign-in page your team will use.
+6. In IAM Identity Center, go to Settings, open the Authentication tab, choose Configure under Standard authentication, check Send email OTP, and save. Terraform creates your teammates' users later, and AWS does not send invite emails to users made that way. This setting emails them a code the first time they try to sign in so they can set a password.
+7. In IAM Identity Center, add a user for yourself under Users. Accept the invite email, set a password, and set up MFA.
+8. In IAM Identity Center, create a permission set named bga-admin from the AdministratorAccess managed policy. Then go to AWS accounts, select the management account, and assign your user with that permission set.
+9. Copy the AWS access portal URL from the Settings summary section of the IAM Identity Center dashboard. You need it for the next steps, and your team will use it to sign in.
+    - Optionally, give it an easier address first. Choose Customize under AWS access portal URL, enter a name such as your team name, and save. You can only do this once.
+10. Install the AWS CLI by following https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html. If you use Homebrew on a Mac, you can run `brew install awscli` instead.
+11. Install Terraform by following https://developer.hashicorp.com/terraform/install. If you use Homebrew on a Mac, you can run `brew install hashicorp/tap/terraform` instead.
+12. Install the GitHub CLI by following https://cli.github.com and sign in with `gh auth login`. You need to be an admin on the GitHub repository. If you use Homebrew on a Mac, you can run `brew install gh` instead.
+13. Run `aws configure sso` to connect the AWS CLI to your account, and answer its questions as follows.
+    - SSO session name: `bga`. This is just a label for your sign-in.
+    - SSO start URL: the access portal URL from step 9.
+    - SSO region: the region where you turned on IAM Identity Center, such as `us-east-1`.
+    - SSO registration scopes: `sso:account:access`.
+    - A browser window then asks you to allow an app whose name starts with botocore-client. Choose Allow. If no browser opens, copy the link the CLI prints into one. On a machine without a browser, run `aws configure sso --use-device-code` instead, which gives you a link and a code to enter on any device.
+    - Back in the terminal, pick the management account and bga-admin. If there is only one choice, the CLI picks it for you.
+    - Default client Region: the same region, such as `us-east-1`.
+    - CLI default output format: `json`.
+    - Profile name: `bga-admin`.
+14. Check that it worked with `aws sts get-caller-identity --profile bga-admin`. It should print your management account ID. When your sign-in expires later, run `aws sso login --profile bga-admin`.
+15. Sign out of the root user. From here on, sign in through the access portal.
+16. Make sure the GitHub repository has its first commit on main and a dev branch. If the repository is empty, push your code with `git push origin main`, then create dev from it with `git push origin main:dev`.
+17. From the infra folder, run `./setup.sh`. It asks a few questions, creates the S3 bucket that holds the Terraform state, runs the org and access folders, and then sets up the GitHub repository. Each folder shows what it will create and waits for you to type yes.
+    - It asks for an email address for the dev account and one for the prod account. AWS needs a different email address for every account, but you do not need new inboxes. Gmail, Outlook, and many other email services ignore anything after a plus sign in the first part of an address, so mail sent to name+bga-dev@gmail.com arrives in the inbox for name@gmail.com. AWS still treats it as a separate address.
+    - It asks for each teammate's username, email, name, and role in turn. Leave the username empty when you are done.
+    - Creating the dev and prod accounts can take a few minutes.
+    - On GitHub, it makes dev the default branch, adds the dev and prod environments with the values the workflows need, and adds the branch rules for main and dev.
+    - It asks every question each time and saves nothing. To change something later, such as adding a teammate, run it again and give the new answers. Anyone you leave out loses their sign-in.
+18. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
+
+# Tear Down
+
+1. To undo everything setup.sh and the workflows created, sign in with `aws sso login --profile bga-admin` and run `./full-teardown.sh` from the infra folder. Type your management account ID when it asks. It removes the GitHub repository settings that setup.sh added, destroys everything in prod and dev, removes the GitHub deploy roles, deletes your teammates' sign-ins and the budget, closes the dev and prod accounts, and deletes the state bucket. Only what you made by hand in First-Time Setup is left, and none of it costs money.
+    - If it finds resources in dev or prod that Terraform did not make, it stops and lists them. Closing an account does not always stop their charges, so delete them by hand and run it again.
+    - Closed accounts stay in your Organization as suspended for 90 days, and you can reopen one in that time by signing in as its root user. After that, AWS removes them for good.
+    - The leftover check only finds resources with tags, so look at Billing in the console a day later to make sure nothing is still costing money.
+2. To rebuild after a full tear down, run `./setup.sh` again. Give it new email addresses for the dev and prod accounts, such as name+bga-dev2@gmail.com, because a closed account's email can never be used again. The new accounts get new IDs, so update them in GitHub before running the deploy workflows.
+
+# Decision Log
+
+1. Everything runs in us-east-1, since the Bedrock models and knowledge bases we need are available there.
+2. AWS is set up as an Organization with three accounts: a management account, a dev account, and a prod account. Nothing done in dev can touch prod.
+3. The dev and prod accounts use plus addresses of the management account's email, such as name+bga-dev@gmail.com, so no new inboxes are needed.
+4. Each team member signs in through IAM Identity Center with the role for their part of the project: bga-admin for the platform engineer, or bga-model-eng, bga-data-eng, or bga-frontend-eng. Each role only gets what that work needs.
+5. By convention, nobody changes prod by hand, including the platform engineer, whose sign-in has admin access in dev but only read-only access in prod. Prod only changes through GitHub Actions. The management account can still reach prod, which full-teardown.sh relies on.
+6. GitHub Actions signs in to AWS with OIDC, so no access keys are stored in GitHub.
+7. Terraform keeps its record of what it built in an S3 bucket in the management account. setup.sh creates the bucket and only full-teardown.sh deletes it. No workflow touches it, because every workflow needs that record to work.
+8. The monthly budget is $100, and budget alerts go to the platform engineer.
+9. The repo has two long-lived branches: dev (the default) and main (prod).
+10. Pull requests into main need one approval from any team member and can only be merged with a merge commit. Squashing would make main's history differ from dev's and cause conflicts on every later pull request. Pull requests into dev need no review.
+11. Every deployment runs Terraform first and then deploys the code. Terraform only changes what is different from its record, so running it every time is safe and keeps the infrastructure in sync with the repo.
+12. Every push to dev deploys to the dev environment.
+13. Merging a pull request from dev into main deploys to prod. The platform engineer can also run this workflow by hand, for example to rebuild prod after a tear down.
+14. Each environment has a tear down workflow that removes everything in it, including storage. Only the platform engineer can tear down prod. The prod tear down workflow checks who started it and stops unless it is the platform engineer.
+15. The platform engineer owns infra/ and the deployment and tear down workflows. The data engineer owns the data ingestion workflow, and the platform engineer gives it the AWS permissions it needs.
+16. Terraform is split into folders that run in order, each with its own state file. infra/org/ creates the accounts, sign-ins, and budget. infra/access/ lets GitHub Actions into the dev and prod accounts. infra/environments/dev/ and infra/environments/prod/ hold everything in each environment and are the only folders the workflows run. infra/modules/ holds shared building blocks, so dev and prod are built from the same code. A tear down only destroys an environment folder, so accounts, sign-ins, and the GitHub connection survive it.
+17. setup.sh asks for names, emails, and other personal settings every time it runs and does not save them, so nothing personal is stored in the repo.
+18. GitHub Actions uses a deploy role in the dev account and another in the prod account. Each has full admin access, but only inside its own account, and only workflows from this repo deploying to that environment can use it. Terraform has to create whatever services the team adds, so a narrower list of permissions would break deploys.
+19. A full tear down script, full-teardown.sh, undoes everything setup.sh and the workflows created, including closing the dev and prod accounts and deleting the state bucket. The platform engineer runs it from their own computer with the management account. Closed accounts' email addresses cannot be reused, so each rebuild uses new plus addresses.
+20. Team members may experiment in the dev console, but anything that needs to last goes into Terraform. Dev can be torn down at any time.
+21. Deploys and tear downs for the same environment wait in line instead of running at the same time, so two pushes close together do not collide.
+22. Repository settings, such as branch rules, environments, and variables, are set with gh commands in setup.sh instead of Terraform, so no tear down can ever delete a branch or the repository.
+23. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build. Each service gets its own file in that folder, so team members edit different files and dev and prod always match.
+24. Every Terraform variable a team member adds needs a default value, and every S3 bucket needs force_destroy = true. Tear downs only pass in the region and account, and a bucket with files in it cannot be deleted otherwise.
