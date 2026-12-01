@@ -81,8 +81,18 @@ done
 TF_VAR_team_members+=" }"
 
 echo
+echo "Now enter the GitHub repository this project lives in. Write it as the owner, a"
+echo "slash, and the repository name, the same way it appears in the repository's URL."
+echo "For https://github.com/my-team/board-game-arbiter, enter my-team/board-game-arbiter."
 GUESS=$(git remote get-url origin 2>/dev/null | sed -E 's#.*github\.com[:/]##; s#\.git$##' || true)
-TF_VAR_github_repo=$(ask "GitHub repository (owner/name)" "$GUESS")
+if [[ -n "$GUESS" ]]; then
+  echo "This folder's git remote points to $GUESS. Press Enter to use it."
+fi
+TF_VAR_github_repo=""
+until [[ "$TF_VAR_github_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; do
+  [[ -n "$TF_VAR_github_repo" ]] && echo "  That is not in owner/name form. Try again."
+  TF_VAR_github_repo=$(ask "GitHub repository" "$GUESS")
+done
 
 export TF_VAR_dev_account_email TF_VAR_prod_account_email TF_VAR_admin_user_name \
   TF_VAR_budget_alert_email TF_VAR_budget_limit_usd TF_VAR_team_members TF_VAR_github_repo
