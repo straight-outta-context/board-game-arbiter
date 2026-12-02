@@ -1,0 +1,19 @@
+BadRequest:
+  description: The request is invalid.
+  content:
+    application/json:
+      schema:
+        $ref: ./schemas.yaml#/ErrorResponse
+NotFound:
+  description: The requested game, rulebook, or document was not found.
+  content:
+    application/json:
+      schema:
+        $ref: ./schemas.yaml#/ErrorResponse
+InternalError:
+  description: The request could not be completed because of a server error.
+  content:
+    application/json:
+      schema:
+        $ref: ./schemas.yaml#/ErrorResponse
+

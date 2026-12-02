@@ -1,0 +1,30 @@
+post:
+  operationId: uploadDocument
+  summary: Upload a PDF document and start ingestion
+  tags: [Documents]
+  requestBody:
+    required: true
+    content:
+      multipart/form-data:
+        schema:
+          $ref: ../components/schemas.yaml#/UploadDocumentRequest
+        encoding:
+          metadata:
+            contentType: application/json
+          file:
+            contentType: application/pdf
+  responses:
+    "202":
+      description: The PDF was accepted and ingestion was started.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas.yaml#/UploadDocumentResponse
+          example:
+            document_id: doc_001
+            status: processing
+    "400":
+      $ref: ../components/responses.yaml#/BadRequest
+    "500":
+      $ref: ../components/responses.yaml#/InternalError
+
