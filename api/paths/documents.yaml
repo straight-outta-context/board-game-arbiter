@@ -25,6 +25,8 @@ post:
             status: processing
     "400":
       $ref: ../components/responses.yaml#/BadRequest
+    "415":
+      $ref: ../components/responses.yaml#/UnsupportedMediaType
     "500":
       $ref: ../components/responses.yaml#/InternalError
 

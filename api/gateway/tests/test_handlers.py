@@ -1,0 +1,106 @@
+import base64
+import json
+from types import SimpleNamespace
+
+from app import lambda_handler as gateway_handler
+from handlers.chat import lambda_handler as chat_handler
+from handlers.documents import lambda_handler as documents_handler
+from handlers.games import lambda_handler as games_handler
+
+
+CONTEXT = SimpleNamespace(aws_request_id="req_test")
+
+
+def decoded(result):
+    return json.loads(result["body"])
+
+
+def multipart(metadata, file_value=b"%PDF-1.7\ncontent", filename="rules.pdf"):
+    boundary = "test-boundary"
+    body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="metadata"\r\n'
+        "Content-Type: application/json\r\n\r\n"
+        f"{json.dumps(metadata)}\r\n"
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+        "Content-Type: application/pdf\r\n\r\n"
+    ).encode() + file_value + f"\r\n--{boundary}--\r\n".encode()
+    return {
+        "headers": {"content-type": f"multipart/form-data; boundary={boundary}"},
+        "body": base64.b64encode(body).decode(),
+        "isBase64Encoded": True,
+    }
+
+
+def test_chat_accepts_valid_request_and_empty_sources():
+    result = chat_handler(
+        {
+            "headers": {"content-type": "application/json"},
+            "body": json.dumps({"game_name": "Catan", "query": "Can I build?"}),
+        },
+        CONTEXT,
+    )
+    assert result["statusCode"] == 200
+    assert decoded(result)["sources"] == []
+
+
+def test_chat_rejects_missing_query():
+    result = chat_handler(
+        {
+            "headers": {"content-type": "application/json"},
+            "body": json.dumps({"game_name": "Catan"}),
+        },
+        CONTEXT,
+    )
+    assert result["statusCode"] == 400
+    assert decoded(result)["error"]["code"] == "INVALID_REQUEST"
+
+
+def test_games_returns_empty_placeholder_list():
+    result = games_handler({}, CONTEXT)
+    assert result["statusCode"] == 200
+    assert decoded(result) == {"games": []}
+
+
+def test_document_accepts_valid_metadata_and_pdf():
+    event = multipart(
+        {"game_name": "Catan", "authority": "official", "source_title": "Rules"}
+    )
+    result = documents_handler(event, CONTEXT)
+    assert result["statusCode"] == 202
+    assert decoded(result)["status"] == "processing"
+
+
+def test_document_rejects_non_pdf_content():
+    event = multipart(
+        {"game_name": "Catan", "authority": "official", "source_title": "Rules"},
+        file_value=b"not a pdf",
+    )
+    result = documents_handler(event, CONTEXT)
+    assert result["statusCode"] == 400
+
+
+def test_document_rejects_inverted_player_count():
+    event = multipart(
+        {
+            "game_name": "Catan",
+            "authority": "official",
+            "source_title": "Rules",
+            "player_count": {"min": 5, "max": 2},
+        }
+    )
+    result = documents_handler(event, CONTEXT)
+    assert result["statusCode"] == 400
+
+
+def test_gateway_routes_http_api_event():
+    result = gateway_handler(
+        {"routeKey": "GET /v1/games", "body": None}, CONTEXT
+    )
+    assert result["statusCode"] == 200
+
+
+def test_gateway_rejects_unknown_route():
+    result = gateway_handler({"routeKey": "DELETE /v1/games"}, CONTEXT)
+    assert result["statusCode"] == 404

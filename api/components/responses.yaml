@@ -10,6 +10,12 @@ NotFound:
     application/json:
       schema:
         $ref: ./schemas.yaml#/ErrorResponse
+UnsupportedMediaType:
+  description: The request or multipart part uses an unsupported content type.
+  content:
+    application/json:
+      schema:
+        $ref: ./schemas.yaml#/ErrorResponse
 InternalError:
   description: The request could not be completed because of a server error.
   content:

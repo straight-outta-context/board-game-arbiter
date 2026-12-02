@@ -23,6 +23,8 @@ post:
       $ref: ../components/responses.yaml#/BadRequest
     "404":
       $ref: ../components/responses.yaml#/NotFound
+    "415":
+      $ref: ../components/responses.yaml#/UnsupportedMediaType
     "500":
       $ref: ../components/responses.yaml#/InternalError
 
