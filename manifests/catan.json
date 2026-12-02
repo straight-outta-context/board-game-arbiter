@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "defaults": {
+    "game_id": "catan",
+    "game_name": "CATAN",
+    "edition_id": null,
+    "expansion_id": "base-game",
+    "player_count": null,
+    "language": "en",
+    "chunk_size": 1800,
+    "chunk_overlap": 200
+  },
+  "sources": [
+    {
+      "source_id": "catan-rulebook-2025-text",
+      "document_id": "catan-rulebook-2025-text",
+      "source_name": "CATAN Official Rulebook",
+      "title": "CATAN: The Game Rulebook (user-provided text extraction)",
+      "source_url": "https://www.catan.com/sites/default/files/2025-03/CN3081%20CATAN%E2%80%93The%20Game%20Rulebook%20secure%20%281%29.pdf",
+      "source_type": "official_rulebook",
+      "authority": "official",
+      "source_version": "2025-04; provided extraction identifies 6th Edition",
+      "local_path": "../sources/CATAN_Rulebook_Extracted.txt",
+      "edition_id": null,
+      "expansion_id": "base-game",
+      "player_count": null,
+      "fetch_enabled": false,
+      "approved": true
+    },
+    {
+      "source_id": "catan-official-faq",
+      "document_id": "catan-official-faq",
+      "source_name": "CATAN Official FAQ",
+      "title": "CATAN FAQ",
+      "source_url": "https://www.catan.com/faq/catan",
+      "source_type": "official_faq",
+      "authority": "official",
+      "source_version": null,
+      "local_path": "../sources/catan-official-faq.html",
+      "edition_id": null,
+      "expansion_id": null,
+      "player_count": null,
+      "fetch_enabled": true,
+      "approved": true
+    }
+  ]
+}

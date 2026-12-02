@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "board-game-arbiter-ingest"
+version = "0.1.0"
+description = "Local-first ingestion pipeline for approved board-game rules sources"
+requires-python = ">=3.11"
+dependencies = ["pypdf>=5.0,<7"]
+
+[project.optional-dependencies]
+aws = ["boto3>=1.35"]
+
+[project.scripts]
+bga-ingest = "board_game_arbiter_ingest.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
