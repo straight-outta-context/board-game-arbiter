@@ -54,7 +54,15 @@ def body(result: dict[str, Any]) -> Any:
     return json.loads(result["body"])
 
 
-def test_chat_request_and_response_match_openapi_types():
+def test_chat_request_and_response_match_openapi_types(monkeypatch):
+    monkeypatch.setattr(
+        "handlers.chat.answer_question",
+        lambda game_name, query: {
+            "game_name": game_name,
+            "answer": "No ruling found.",
+            "sources": [],
+        },
+    )
     request = {"game_name": "Catan", "query": "Can I build here?"}
     assert_matches("ChatRequest", request)
     result = chat_handler(

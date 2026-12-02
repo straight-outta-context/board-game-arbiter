@@ -1,6 +1,7 @@
 locals {
-  name       = "bga-${var.environment}-api"
-  source_dir = abspath("${path.module}/../../../api/gateway/src")
+  name             = "bga-${var.environment}-api"
+  source_dir       = abspath("${path.module}/../../../api/gateway/src")
+  model_source_dir = abspath("${path.module}/../../../model")
 
   functions = {
     chat      = { handler = "handlers.chat.lambda_handler", route_key = "POST /v1/chat" }
@@ -14,6 +15,7 @@ module "lambda" {
 
   name               = local.name
   source_dir         = local.source_dir
+  model_source_dir   = local.model_source_dir
   functions          = local.functions
   runtime            = var.lambda_runtime
   memory_size        = var.lambda_memory_size

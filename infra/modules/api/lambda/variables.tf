@@ -8,6 +8,11 @@ variable "source_dir" {
   description = "Directory containing the Python Lambda package."
 }
 
+variable "model_source_dir" {
+  type        = string
+  description = "Directory containing the arbiter model package."
+}
+
 variable "functions" {
   description = "Lambda handlers and API Gateway route keys."
   type = map(object({

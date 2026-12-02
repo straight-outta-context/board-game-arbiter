@@ -33,7 +33,15 @@ def multipart(metadata, file_value=b"%PDF-1.7\ncontent", filename="rules.pdf"):
     }
 
 
-def test_chat_accepts_valid_request_and_empty_sources():
+def test_chat_accepts_valid_request_and_empty_sources(monkeypatch):
+    monkeypatch.setattr(
+        "handlers.chat.answer_question",
+        lambda game_name, query: {
+            "game_name": game_name,
+            "answer": "No ruling found.",
+            "sources": [],
+        },
+    )
     result = chat_handler(
         {
             "headers": {"content-type": "application/json"},
@@ -57,10 +65,10 @@ def test_chat_rejects_missing_query():
     assert decoded(result)["error"]["code"] == "INVALID_REQUEST"
 
 
-def test_games_returns_empty_placeholder_list():
+def test_games_returns_model_game_list():
     result = games_handler({}, CONTEXT)
     assert result["statusCode"] == 200
-    assert decoded(result) == {"games": []}
+    assert decoded(result) == {"games": ["Catan", "Ticket to Ride: Europe"]}
 
 
 def test_document_accepts_valid_metadata_and_pdf():

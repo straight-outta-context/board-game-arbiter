@@ -1,15 +1,32 @@
 locals {
   archive_path = "${path.root}/.terraform/${var.name}.zip"
+  package_files = merge(
+    {
+      for filename in fileset(var.source_dir, "**") : "api/${filename}" => {
+        path     = "${var.source_dir}/${filename}"
+        filename = filename
+      } if !strcontains(filename, "__pycache__") && !endswith(filename, ".pyc")
+    },
+    {
+      for filename in fileset(var.model_source_dir, "arbiter/**") : "model/${filename}" => {
+        path     = "${var.model_source_dir}/${filename}"
+        filename = filename
+      } if !strcontains(filename, "__pycache__") && !endswith(filename, ".pyc")
+    },
+  )
 }
 
 data "archive_file" "this" {
   type        = "zip"
-  source_dir  = var.source_dir
   output_path = local.archive_path
-  excludes = concat(
-    tolist(fileset(var.source_dir, "**/__pycache__/**")),
-    tolist(fileset(var.source_dir, "**/*.pyc")),
-  )
+
+  dynamic "source" {
+    for_each = local.package_files
+    content {
+      content  = file(source.value.path)
+      filename = source.value.filename
+    }
+  }
 }
 
 data "aws_iam_policy_document" "assume_role" {
