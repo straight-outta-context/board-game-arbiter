@@ -10,6 +10,7 @@
 #   4. Destroys the org folder. This deletes teammates' sign-ins and the budget, and
 #      closes the dev and prod accounts.
 #   5. Deletes the state bucket.
+#   6. Deletes the answers setup.sh saved, since a rebuild needs new account emails.
 #
 # Only what you made by hand in First-Time Setup is left: the Organization, IAM
 # Identity Center, your own user, and bga-admin. None of them cost money.
@@ -162,6 +163,10 @@ for KIND in Versions DeleteMarkers; do
   done
 done
 aws s3api delete-bucket --bucket "$BUCKET"
+
+# 6. Delete the saved answers. A rebuild needs new emails for the dev and prod
+#    accounts, so setup.sh should ask again.
+rm -f org/terraform.tfvars access/terraform.tfvars
 
 echo
 echo "Done. To rebuild, run ./setup.sh again with new email addresses for the dev and"
