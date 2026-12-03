@@ -23,10 +23,10 @@ export AWS_PROFILE="${AWS_PROFILE:-bga-admin}"
 ask() {
   local answer
   if [[ -n "${2:-}" ]]; then
-    read -r -p "$1 [$2]: " answer
+    read -e -r -p "$1 [$2]: " answer
     echo "${answer:-$2}"
   else
-    read -r -p "$1: " answer
+    read -e -r -p "$1: " answer
     echo "$answer"
   fi
 }
