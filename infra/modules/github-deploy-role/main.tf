@@ -8,8 +8,8 @@ terraform {
   }
 }
 
-variable "github_repo" {
-  description = "GitHub repository in owner/name form."
+variable "github_subject_prefix" {
+  description = "How GitHub names this repo in its sign-in tokens, such as repo:my-org@123/board-game-arbiter@456."
   type        = string
 }
 
@@ -42,7 +42,7 @@ data "aws_iam_policy_document" "trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:environment:${var.github_environment}"]
+      values   = ["${var.github_subject_prefix}:environment:${var.github_environment}"]
     }
   }
 }

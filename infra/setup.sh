@@ -130,9 +130,15 @@ EOF
   echo "Saved your answers in infra/$ORG_ANSWERS and infra/$ACCESS_ANSWERS."
 fi
 
+GITHUB_REPO=$(sed -n 's/^github_repo *= *"\(.*\)"$/\1/p' "$ACCESS_ANSWERS")
+
 # These are worked out on every run, so they are not saved. Terraform reads any
 # environment variable that starts with TF_VAR_ as the value of that variable.
+# GitHub names the repo with its ID numbers in workflow sign-in tokens, so ask GitHub
+# for the exact name the deploy roles should trust.
+SUBJECT_PREFIX=$(gh api "repos/$GITHUB_REPO/actions/oidc/customization/sub" --jq .sub_claim_prefix)
 export TF_VAR_region="$REGION" TF_VAR_aws_profile="$AWS_PROFILE" TF_VAR_state_bucket="$BUCKET"
+export TF_VAR_github_subject_prefix="$SUBJECT_PREFIX"
 
 # 2. Create the state bucket.
 
@@ -164,7 +170,7 @@ done
 
 echo
 echo "Setting up the GitHub repository..."
-REPO=$(terraform -chdir=access output -raw github_repo)
+REPO="$GITHUB_REPO"
 DEV_ACCOUNT=$(terraform -chdir=org output -raw dev_account_id)
 PROD_ACCOUNT=$(terraform -chdir=org output -raw prod_account_id)
 DEV_ROLE=$(terraform -chdir=access output -raw dev_deploy_role_arn)

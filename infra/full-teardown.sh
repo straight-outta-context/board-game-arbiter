@@ -102,7 +102,7 @@ done
 # 2. Destroy the access folder. Terraform only needs real values for the variables
 #    it uses to look things up while destroying, so the rest are placeholders.
 export TF_VAR_region="$REGION" TF_VAR_aws_profile="$AWS_PROFILE" TF_VAR_state_bucket="$BUCKET"
-export TF_VAR_github_repo="${REPO:-unused/unused}"
+export TF_VAR_github_repo="${REPO:-unused/unused}" TF_VAR_github_subject_prefix="unused"
 export TF_VAR_dev_account_email="unused" TF_VAR_prod_account_email="unused" TF_VAR_budget_alert_email="unused"
 
 echo

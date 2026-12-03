@@ -15,6 +15,15 @@ variable "github_repo" {
   type        = string
 }
 
+variable "github_subject_prefix" {
+  description = <<-EOT
+    How GitHub names this repo in the sign-in tokens it gives workflows. GitHub includes
+    the owner's and repo's ID numbers, such as repo:my-org@123/board-game-arbiter@456, so
+    a new repo with the same name could never use the deploy roles. setup.sh looks it up.
+  EOT
+  type        = string
+}
+
 variable "state_bucket" {
   description = "Name of the S3 bucket that holds the Terraform state, such as bga-tfstate-123456789012."
   type        = string
