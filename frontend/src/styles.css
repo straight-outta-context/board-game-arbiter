@@ -34,7 +34,11 @@ button.secondary { margin: 0; background: #f0b94e; color: #18241f; min-width: 12
 .two-col > div { display: grid; gap: 10px; }
 .file-picker { border: 1px dashed #8c968e; background: #ebe6db; padding: 15px; text-align: center; cursor: pointer; margin-top: 12px; }
 .file-picker input { border: 0; background: none; padding: 7px 0 0; font-size: .8rem; }
-.status { margin: 5px 0 0; font-size: .82rem; }
+.status { margin: 5px 0 0; font-size: .82rem; min-width: 0; }
+.status > p { margin: 0; }
+.status details { margin-top: 8px; }
+.status summary { cursor: pointer; font-weight: 700; }
+.status pre { max-width: 100%; overflow: auto; margin: 8px 0 0; padding: 10px; background: #261f1d; color: #ffd7d0; white-space: pre-wrap; overflow-wrap: anywhere; font: .75rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .status.success { color: #2c7953; }
 .status.error { color: #b52f22; }
 .connection .status.success { color: #82d7a8; }

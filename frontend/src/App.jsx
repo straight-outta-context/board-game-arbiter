@@ -5,16 +5,49 @@ const DEFAULT_URL = import.meta.env.VITE_API_BASE_URL || "";
 async function apiRequest(baseUrl, path, options = {}) {
   if (!baseUrl.trim()) throw new Error("Enter your API Gateway URL first.");
   const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, options);
-  const data = await response.json().catch(() => ({}));
+  const rawBody = await response.text();
+  let data = {};
+  try {
+    data = rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    // Preserve non-JSON error bodies for display below.
+  }
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Request failed (${response.status})`);
+    const error = new Error(data?.error?.message || rawBody || `Request failed (${response.status})`);
+    error.status = response.status;
+    error.payload = data;
+    error.rawBody = rawBody;
+    throw error;
   }
   return data;
 }
 
+function errorStatus(error) {
+  return {
+    type: "error",
+    message: error.message,
+    httpStatus: error.status,
+    payload: error.payload,
+    rawBody: error.rawBody,
+  };
+}
+
 function Status({ value }) {
   if (!value.message) return null;
-  return <p className={`status ${value.type}`} role="status">{value.message}</p>;
+  const responseBody = value.payload && Object.keys(value.payload).length
+    ? JSON.stringify(value.payload, null, 2)
+    : value.rawBody;
+  return (
+    <div className={`status ${value.type}`} role="status">
+      <p>{value.httpStatus ? `HTTP ${value.httpStatus}: ` : ""}{value.message}</p>
+      {responseBody && (
+        <details open>
+          <summary>Endpoint response</summary>
+          <pre>{responseBody}</pre>
+        </details>
+      )}
+    </div>
+  );
 }
 
 export default function App() {
@@ -37,7 +70,7 @@ export default function App() {
       if (!gameName && data.games?.length) setGameName(data.games[0]);
       setGamesStatus({ type: "success", message: `${data.games?.length || 0} games available` });
     } catch (error) {
-      setGamesStatus({ type: "error", message: error.message });
+      setGamesStatus(errorStatus(error));
     }
   };
 
@@ -69,7 +102,7 @@ export default function App() {
       setAnswer(data);
       setChatStatus({ type: "success", message: "Ruling ready" });
     } catch (error) {
-      setChatStatus({ type: "error", message: error.message });
+      setChatStatus(errorStatus(error));
     }
   };
 
@@ -97,7 +130,7 @@ export default function App() {
       setUploadStatus({ type: "success", message: `Accepted: ${data.document_id} (${data.status})` });
       form.reset();
     } catch (error) {
-      setUploadStatus({ type: "error", message: error.message });
+      setUploadStatus(errorStatus(error));
     } finally {
       setUploading(false);
     }
