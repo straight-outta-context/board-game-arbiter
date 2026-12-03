@@ -58,7 +58,7 @@
 12. Every push to dev deploys to the dev environment.
 13. Merging a pull request from dev into main deploys to prod. The platform engineer can also run this workflow by hand, for example to rebuild prod after a tear down.
 14. Each environment has a tear down workflow that removes everything in it, including storage. Only the platform engineer can tear down prod. The prod tear down workflow checks who started it and stops unless it is the platform engineer.
-15. The platform engineer owns infra/ and the deployment and tear down workflows. The data engineer owns the data ingestion workflow, and the platform engineer gives it the AWS permissions it needs.
+15. The platform engineer owns infra/, the GitHub workflows, and every AWS permission. Team members may add storage for their own service, such as a bucket, in its own file in infra/modules/app/. The platform engineer writes the permissions for it and approves every change to infra/ before it reaches prod.
 16. Terraform is split into folders that run in order, each with its own state file. infra/org/ creates the accounts, sign-ins, and budget. infra/access/ lets GitHub Actions into the dev and prod accounts. infra/environments/dev/ and infra/environments/prod/ hold everything in each environment and are the only folders the workflows run. infra/modules/ holds shared building blocks, so dev and prod are built from the same code. A tear down only destroys an environment folder, so accounts, sign-ins, and the GitHub connection survive it.
 17. setup.sh asks for names, emails, and other personal settings every time it runs and does not save them, so nothing personal is stored in the repo.
 18. GitHub Actions uses a deploy role in the dev account and another in the prod account. Each has full admin access, but only inside its own account, and only workflows from this repo deploying to that environment can use it. Terraform has to create whatever services the team adds, so a narrower list of permissions would break deploys.
@@ -66,5 +66,5 @@
 20. Team members may experiment in the dev console, but anything that needs to last goes into Terraform. Dev can be torn down at any time.
 21. Deploys and tear downs for the same environment wait in line instead of running at the same time, so two pushes close together do not collide.
 22. Repository settings, such as branch rules, environments, and variables, are set with gh commands in setup.sh instead of Terraform, so no tear down can ever delete a branch or the repository.
-23. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build. Each service gets its own file in that folder, so team members edit different files and dev and prod always match.
+23. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build. Each service gets its own file in that folder, so dev and prod always match.
 24. Every Terraform variable a team member adds needs a default value, and every S3 bucket needs force_destroy = true. Tear downs only pass in the region and account, and a bucket with files in it cannot be deleted otherwise.

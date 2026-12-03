@@ -1,0 +1,81 @@
+# Deploys dev on every push to dev, and prod on every push to main (a merged pull
+# request). The platform engineer can also start it by hand, for example to rebuild
+# prod after a tear down. Terraform runs first, then the code is deployed.
+
+name: Deploy
+
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# Deploys and tear downs for the same environment wait in line instead of running at
+# the same time.
+concurrency:
+  group: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # Lets the job sign in to AWS with OIDC.
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+    env:
+      ENVIRONMENT: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_region: ${{ vars.AWS_REGION }}
+      TF_VAR_expected_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+
+    steps:
+      - name: Stop if someone else started this by hand
+        if: github.event_name == 'workflow_dispatch' && github.actor != vars.PLATFORM_ENGINEER
+        run: |
+          echo "Only ${{ vars.PLATFORM_ENGINEER }} can start a deploy by hand." >&2
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false # Lets later steps read terraform output directly.
+
+      - name: Terraform
+        working-directory: infra/environments/${{ env.ENVIRONMENT }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="use_lockfile=true"
+          terraform apply -input=false -auto-approve
+
+      - uses: actions/setup-node@v4
+        if: hashFiles('frontend/package.json') != ''
+        with:
+          node-version: 22
+
+      - name: Build and deploy the frontend to Amplify
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          TF="terraform -chdir=infra/environments/$ENVIRONMENT"
+          API_URL=$($TF output -raw api_endpoint)
+          APP_ID=$($TF output -raw amplify_app_id)
+
+          cd frontend
+          npm ci
+          VITE_API_BASE_URL="$API_URL" npm run build
+          (cd dist && zip -qr ../dist.zip .)
+
+          # Amplify takes a zip upload, then publishes it.
+          read -r JOB_ID UPLOAD_URL <<< "$(aws amplify create-deployment \
+            --app-id "$APP_ID" --branch-name "$ENVIRONMENT" \
+            --query '[jobId, zipUploadUrl]' --output text)"
+          curl --fail --silent --show-error -T dist.zip "$UPLOAD_URL"
+          aws amplify start-deployment --app-id "$APP_ID" --branch-name "$ENVIRONMENT" --job-id "$JOB_ID"
