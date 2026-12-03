@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import uuid
@@ -8,6 +9,9 @@ from typing import Any
 
 from shared.http import ApiError, body_bytes, error_response, header, request_id, response
 from shared.validation import validate_metadata
+
+
+logger = logging.getLogger(__name__)
 
 
 def _aws_client(service_name: str) -> Any:
@@ -56,9 +60,19 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         )
     except ApiError as exc:
         return error_response(exc, req_id)
-    except Exception:
+    except Exception as exc:
+        logger.exception("Unhandled error while uploading document request %s", req_id)
+        details = None
+        if os.environ.get("ARBITER_EXPOSE_ERRORS", "").lower() == "true":
+            details = {"type": type(exc).__name__, "message": str(exc)}
         return error_response(
-            ApiError(500, "INTERNAL_ERROR", "An unexpected error occurred."), req_id
+            ApiError(
+                500,
+                "INTERNAL_ERROR",
+                "An unexpected error occurred.",
+                details,
+            ),
+            req_id,
         )
 
 

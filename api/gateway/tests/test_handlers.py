@@ -101,6 +101,41 @@ def test_document_accepts_valid_metadata_and_pdf(monkeypatch):
     assert execution_input["metadata"]["source_id"] == document_id
 
 
+def test_document_exposes_unhandled_error_details_only_when_enabled(monkeypatch):
+    monkeypatch.setenv("ARBITER_EXPOSE_ERRORS", "true")
+    monkeypatch.setattr(
+        "handlers.documents.validate_metadata",
+        lambda *_: (_ for _ in ()).throw(RuntimeError("storage unavailable")),
+    )
+    result = documents_handler(
+        multipart(
+            {"game_name": "Catan", "authority": "official", "source_title": "Rules"}
+        ),
+        CONTEXT,
+    )
+    assert result["statusCode"] == 500
+    assert decoded(result)["error"]["details"] == {
+        "type": "RuntimeError",
+        "message": "storage unavailable",
+    }
+
+
+def test_document_hides_unhandled_error_details_by_default(monkeypatch):
+    monkeypatch.delenv("ARBITER_EXPOSE_ERRORS", raising=False)
+    monkeypatch.setattr(
+        "handlers.documents.validate_metadata",
+        lambda *_: (_ for _ in ()).throw(RuntimeError("storage unavailable")),
+    )
+    result = documents_handler(
+        multipart(
+            {"game_name": "Catan", "authority": "official", "source_title": "Rules"}
+        ),
+        CONTEXT,
+    )
+    assert result["statusCode"] == 500
+    assert decoded(result)["error"]["details"] is None
+
+
 def test_document_rejects_non_pdf_content():
     event = multipart(
         {"game_name": "Catan", "authority": "official", "source_title": "Rules"},
