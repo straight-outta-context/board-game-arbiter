@@ -1,0 +1,35 @@
+variable "environment" {
+  description = "Deployment environment, such as dev or prod."
+  type        = string
+}
+
+variable "lambda_runtime" {
+  description = "Python runtime used by the API Lambda functions."
+  type        = string
+  default     = "python3.12"
+}
+
+variable "lambda_memory_size" {
+  description = "Memory allocated to each API Lambda function in MB."
+  type        = number
+  default     = 256
+}
+
+variable "lambda_timeout" {
+  description = "Maximum execution time for each API Lambda function in seconds."
+  type        = number
+  default     = 30
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch log retention for API Gateway and Lambda logs."
+  type        = number
+  default     = 14
+}
+
+variable "cors_allow_origins" {
+  description = "Origins permitted to call the HTTP API from a browser."
+  type        = list(string)
+  default     = ["*"]
+}
+

@@ -1,0 +1,30 @@
+post:
+  operationId: askRulesQuestion
+  summary: Ask a board-game rules question
+  tags: [Chat]
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas.yaml#/ChatRequest
+        example:
+          game_name: Catan
+          query: Can I build a settlement next to another player's settlement?
+          conversation_id: null
+  responses:
+    "200":
+      description: A grounded answer with source citations.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas.yaml#/ChatResponse
+    "400":
+      $ref: ../components/responses.yaml#/BadRequest
+    "404":
+      $ref: ../components/responses.yaml#/NotFound
+    "415":
+      $ref: ../components/responses.yaml#/UnsupportedMediaType
+    "500":
+      $ref: ../components/responses.yaml#/InternalError
+

@@ -1,0 +1,306 @@
+"""Tests for the RAG backend. No AWS access is needed: retrieval and the
+model are replaced with fakes. Run with: python -m pytest model/tests -v"""
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from arbiter import answer, chunks, generate, handler, index, retrieve
+from arbiter.generate import NO_RULING
+
+SAMPLE_PATH = Path(__file__).with_name("sample_chunks.jsonl")
+SAMPLES = {c["chunk_id"]: c for c in chunks.read_chunks(SAMPLE_PATH)}
+FAQ = SAMPLES["catan-base-en-faq-victory-001"]          # Mae's contract example
+SETTLEMENTS = SAMPLES["sample-catan-rules-settlements-001"]
+FORUM = SAMPLES["sample-catan-forum-trade-001"]          # unofficial
+
+SOURCE_FIELDS = {
+    "source_name", "authority", "source_title", "source_type", "source_url",
+    "source_version", "section", "page", "excerpt",
+}
+
+
+@pytest.fixture
+def fake_backend(monkeypatch):
+    """Replace retrieval and generation. Returns a dict to set what they give back."""
+    state = {"passages": [], "ruling": {"answer": "", "used_passages": []}, "calls": []}
+
+    def fake_retrieve(query, game_id):
+        state["calls"].append(("retrieve", game_id))
+        return state["passages"]
+
+    def fake_generate(game_name, query, passages=None, history=None):
+        state["calls"].append(("generate", passages))
+        return state["ruling"]
+
+    monkeypatch.setattr(retrieve, "retrieve", fake_retrieve)
+    monkeypatch.setattr(generate, "generate", fake_generate)
+    return state
+
+
+# --- chunks -----------------------------------------------------------------
+
+def test_sample_file_loads_and_includes_maes_contract_example():
+    assert len(SAMPLES) == 5
+    assert FAQ["metadata"]["game_id"] == "catan"
+
+
+def test_parse_accepts_one_object_an_array_or_json_lines():
+    one = json.dumps(FAQ, indent=2)
+    assert chunks.parse_chunks(one) == [FAQ]
+    assert chunks.parse_chunks(json.dumps([FAQ, FORUM])) == [FAQ, FORUM]
+    assert chunks.parse_chunks(json.dumps(FAQ) + "\n" + json.dumps(FORUM) + "\n") == [FAQ, FORUM]
+
+
+def test_chunk_missing_required_fields_is_rejected_by_name():
+    bad = {"chunk_id": "x-1", "text": "", "metadata": {"game_id": "catan"}}
+    with pytest.raises(ValueError) as error:
+        chunks.check_chunk(bad)
+    message = str(error.value)
+    assert "x-1" in message
+    for name in ("text", "metadata.authority", "metadata.source_title"):
+        assert name in message
+
+
+# --- citations --------------------------------------------------------------
+
+def test_maes_example_maps_to_camerons_source_fields():
+    source = answer.to_source(FAQ)
+
+    assert set(source) == SOURCE_FIELDS
+    assert source["authority"] == "official"
+    assert source["source_title"] == "CATAN Basegame FAQ"
+    assert source["source_name"] == "catan-official-basegame-faq"
+    assert source["section"] == "Victory Conditions"
+    assert source["page"] is None
+    assert source["excerpt"] == FAQ["text"]
+
+
+# --- answer_question --------------------------------------------------------
+
+def test_answer_cites_only_the_passages_the_model_used(fake_backend):
+    fake_backend["passages"] = [SETTLEMENTS, FAQ]
+    fake_backend["ruling"] = {"answer": "No. Only on your own turn.", "used_passages": [2]}
+
+    response = answer.answer_question("catan", "Can I win in the special building phase?")
+
+    assert response["game_name"] == "Catan"
+    assert response["answer"] == "No. Only on your own turn."
+    assert response["sources"] == [answer.to_source(FAQ)]
+    assert ("retrieve", "catan") in fake_backend["calls"]
+
+
+def test_game_name_matches_ignoring_case(fake_backend):
+    fake_backend["passages"] = [FAQ]
+    fake_backend["ruling"] = {"answer": "No.", "used_passages": [1]}
+
+    assert answer.answer_question("CATAN", "q")["game_name"] == "Catan"
+    assert answer.answer_question("ticket to ride: europe", "q")["game_name"] == "Ticket to Ride: Europe"
+
+
+def test_unknown_game_gets_no_ruling_without_calling_anything(fake_backend):
+    response = answer.answer_question("Some Other Game", "Can I win?")
+
+    assert response == {"game_name": "Some Other Game", "answer": NO_RULING, "sources": []}
+    assert fake_backend["calls"] == []
+
+
+def test_no_passages_found_gets_no_ruling(fake_backend):
+    response = answer.answer_question("Catan", "How many sheep for a castle?")
+
+    assert response["answer"] == NO_RULING
+    assert response["sources"] == []
+
+
+def test_ruling_that_cites_nothing_is_replaced_with_no_ruling(fake_backend):
+    fake_backend["passages"] = [SETTLEMENTS]
+    fake_backend["ruling"] = {"answer": "Probably yes, from memory.", "used_passages": []}
+
+    response = answer.answer_question("Catan", "How many sheep for a castle?")
+
+    assert response["answer"] == NO_RULING
+    assert response["sources"] == []
+
+
+def test_passage_numbers_out_of_range_or_repeated_are_ignored(fake_backend):
+    fake_backend["passages"] = [SETTLEMENTS, FAQ]
+    fake_backend["ruling"] = {"answer": "No.", "used_passages": [2, 2, 0, 9]}
+
+    response = answer.answer_question("Catan", "q")
+
+    assert response["sources"] == [answer.to_source(FAQ)]
+
+
+def test_ruling_from_unofficial_sources_only_is_labeled(fake_backend):
+    fake_backend["passages"] = [FORUM]
+    fake_backend["ruling"] = {"answer": "Each trade needs a card each way.", "used_passages": [1]}
+
+    response = answer.answer_question("Catan", "Can I give cards away?")
+
+    assert response["answer"].startswith(answer.UNOFFICIAL_PREFIX)
+    assert response["sources"][0]["authority"] == "unofficial"
+
+
+def test_official_ruling_is_not_labeled_unofficial(fake_backend):
+    fake_backend["passages"] = [FAQ, FORUM]
+    fake_backend["ruling"] = {"answer": "No.", "used_passages": [1, 2]}
+
+    assert answer.answer_question("Catan", "q")["answer"] == "No."
+
+
+def test_baseline_skips_retrieval_and_returns_no_sources(fake_backend):
+    fake_backend["ruling"] = {"answer": "From memory: no.", "used_passages": []}
+
+    response = answer.answer_question("Catan", "q", use_retrieval=False)
+
+    assert response["answer"] == "From memory: no."
+    assert response["sources"] == []
+    assert fake_backend["calls"] == [("generate", None)]
+
+
+def test_list_games_returns_display_names():
+    assert answer.list_games() == ["Catan", "Ticket to Ride: Europe"]
+
+
+# --- prompt and model call --------------------------------------------------
+
+class FakeConverse:
+    def __init__(self, content):
+        self.content, self.request = content, None
+
+    def converse(self, **request):
+        self.request = request
+        return {"output": {"message": {"content": self.content}}}
+
+
+def test_grounded_prompt_numbers_passages_and_demands_grounding():
+    client = FakeConverse([{"toolUse": {"input": {"answer": "No.", "used_passages": [1]}}}])
+
+    ruling = generate.generate("Catan", "Can I win?", [FAQ, FORUM], client=client)
+
+    assert ruling == {"answer": "No.", "used_passages": [1]}
+    system = client.request["system"][0]["text"]
+    user = client.request["messages"][-1]["content"][0]["text"]
+    assert "Catan" in system and NO_RULING in system
+    assert 'number="1" authority="official"' in user
+    assert 'number="2" authority="unofficial"' in user
+    assert FAQ["text"] in user and user.endswith("Question: Can I win?")
+    assert client.request["toolConfig"]["toolChoice"] == {"tool": {"name": "give_ruling"}}
+
+
+def test_baseline_prompt_has_no_passages_and_no_grounding_rules():
+    client = FakeConverse([{"toolUse": {"input": {"answer": "No.", "used_passages": []}}}])
+
+    generate.generate("Catan", "Can I win?", None, client=client)
+
+    assert client.request["system"][0]["text"] == generate.BASE_PROMPT.format(game_name="Catan")
+    assert client.request["messages"][-1]["content"][0]["text"] == "Question: Can I win?"
+
+
+def test_history_turns_come_before_the_question():
+    history = [{"role": "user", "content": "first"}, {"role": "assistant", "content": "reply"}]
+
+    messages = generate.build_messages("second", None, history)
+
+    assert [m["role"] for m in messages] == ["user", "assistant", "user"]
+    assert messages[0]["content"] == [{"text": "first"}]
+
+
+def test_reply_without_a_tool_call_becomes_no_ruling():
+    client = FakeConverse([{"text": "I refuse."}])
+
+    assert generate.generate("Catan", "q", [FAQ], client=client) == {
+        "answer": NO_RULING, "used_passages": []}
+
+
+# --- index and retrieve -----------------------------------------------------
+
+class FakeBedrock:
+    def invoke_model(self, modelId, body):
+        self.last_body = json.loads(body)
+        return {"body": io.BytesIO(json.dumps({"embedding": [0.1, 0.2]}).encode())}
+
+
+class FakeVectors:
+    def __init__(self):
+        self.stored, self.query = [], None
+
+    def put_vectors(self, vectorBucketName, indexName, vectors):
+        self.stored.extend(vectors)
+
+    def query_vectors(self, **query):
+        self.query = query
+        return {"vectors": [
+            {"key": v["key"], "metadata": v["metadata"], "distance": 0.25}
+            for v in self.stored
+            if v["metadata"]["game_id"] == query["filter"]["game_id"]["$eq"]
+        ]}
+
+
+def test_indexed_chunks_come_back_from_retrieve_in_maes_shape():
+    bedrock, vectors = FakeBedrock(), FakeVectors()
+
+    written = index.index_chunks(SAMPLES.values(), bedrock=bedrock, vectors=vectors)
+    found = retrieve.retrieve("Can I win?", "ticket-to-ride-europe", bedrock=bedrock, vectors=vectors)
+
+    assert written == 5
+    assert bedrock.last_body == {"inputText": "Can I win?", "dimensions": 1024, "normalize": True}
+    assert vectors.query["filter"] == {"game_id": {"$eq": "ticket-to-ride-europe"}}
+    assert [c["chunk_id"] for c in found] == ["sample-ttre-rules-stations-001"]
+    stations = SAMPLES["sample-ttre-rules-stations-001"]
+    assert found[0]["text"] == stations["text"]
+    assert found[0]["metadata"] == stations["metadata"]
+    assert found[0]["distance"] == 0.25
+
+
+def test_null_metadata_is_dropped_and_text_is_stored_with_the_vector():
+    vector = index.to_vector(FAQ, [0.1])
+
+    assert vector["key"] == FAQ["chunk_id"]
+    assert "page" not in vector["metadata"]
+    assert vector["metadata"]["text"] == FAQ["text"]
+
+
+def test_indexing_a_game_missing_from_games_json_fails():
+    stranger = {**FAQ, "metadata": {**FAQ["metadata"], "game_id": "wingspan"}}
+
+    with pytest.raises(ValueError, match="wingspan"):
+        index.index_chunks([stranger], bedrock=FakeBedrock(), vectors=FakeVectors())
+
+
+# --- handler ----------------------------------------------------------------
+
+def test_chat_route_returns_the_contract_fields(fake_backend):
+    fake_backend["passages"] = [FAQ]
+    fake_backend["ruling"] = {"answer": "No.", "used_passages": [1]}
+    event = {"rawPath": "/v1/chat", "body": json.dumps(
+        {"game_name": "Catan", "query": "Can I win?", "conversation_id": None})}
+
+    reply = handler.handler(event)
+    body = json.loads(reply["body"])
+
+    assert reply["statusCode"] == 200
+    assert set(body) == {"request_id", "conversation_id", "game_name", "answer", "sources"}
+    assert body["conversation_id"].startswith("conv_")
+    assert body["sources"][0]["source_title"] == "CATAN Basegame FAQ"
+
+
+def test_chat_route_keeps_a_given_conversation_id(fake_backend):
+    event = {"path": "/v1/chat", "body": json.dumps(
+        {"game_name": "Catan", "query": "q", "conversation_id": "conv_001"})}
+
+    assert json.loads(handler.handler(event)["body"])["conversation_id"] == "conv_001"
+
+
+def test_chat_route_rejects_a_missing_query():
+    reply = handler.handler({"rawPath": "/v1/chat", "body": json.dumps({"game_name": "Catan"})})
+
+    assert reply["statusCode"] == 400
+
+
+def test_games_route_lists_games():
+    reply = handler.handler({"rawPath": "/v1/games"})
+
+    assert json.loads(reply["body"]) == {"games": ["Catan", "Ticket to Ride: Europe"]}

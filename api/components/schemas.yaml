@@ -1,0 +1,191 @@
+ChatRequest:
+  type: object
+  additionalProperties: false
+  required: [game_name, query]
+  properties:
+    game_name:
+      type: string
+      minLength: 1
+    query:
+      type: string
+      minLength: 1
+    conversation_id:
+      type: string
+      nullable: true
+
+ChatResponse:
+  type: object
+  additionalProperties: false
+  required: [conversation_id, answer, sources]
+  properties:
+    request_id:
+      type: string
+    conversation_id:
+      type: string
+    game_name:
+      type: string
+    answer:
+      type: string
+    sources:
+      type: array
+      minItems: 0
+      description: Source citations supporting the answer; empty when no citations are available.
+      items:
+        $ref: "#/SourceCitation"
+
+SourceCitation:
+  type: object
+  additionalProperties: false
+  required: [authority, source_title, excerpt]
+  properties:
+    document_id:
+      type: string
+    source_name:
+      type: string
+    authority:
+      $ref: "#/Authority"
+    source_title:
+      type: string
+      minLength: 1
+    source_type:
+      $ref: "#/SourceType"
+    source_url:
+      type: string
+      format: uri
+    source_version:
+      type: string
+    section:
+      type: string
+    page:
+      type: integer
+      minimum: 1
+    excerpt:
+      type: string
+
+GamesResponse:
+  type: object
+  additionalProperties: false
+  required: [games]
+  properties:
+    games:
+      type: array
+      uniqueItems: true
+      items:
+        type: string
+
+UploadDocumentRequest:
+  type: object
+  additionalProperties: false
+  required: [metadata, file]
+  properties:
+    metadata:
+      $ref: "#/DocumentMetadata"
+    file:
+      type: string
+      format: binary
+      description: PDF document to ingest.
+
+DocumentMetadata:
+  type: object
+  additionalProperties: false
+  required: [game_name, authority, source_title]
+  properties:
+    game_name:
+      type: string
+      minLength: 1
+    edition_id:
+      type: string
+    expansion_id:
+      type: string
+    player_count:
+      $ref: "#/PlayerCount"
+    language:
+      type: string
+      example: en
+    source_name:
+      type: string
+    source_type:
+      $ref: "#/SourceType"
+    authority:
+      $ref: "#/Authority"
+    source_title:
+      type: string
+      minLength: 1
+    source_url:
+      type: string
+      format: uri
+    source_version:
+      type: string
+
+PlayerCount:
+  type: object
+  additionalProperties: false
+  minProperties: 1
+  properties:
+    min:
+      type: integer
+      minimum: 1
+    max:
+      type: integer
+      minimum: 1
+
+Authority:
+  type: string
+  enum: [official, unofficial]
+
+SourceType:
+  type: string
+  # enum:
+  #   - official_rulebook
+  #   - official_faq
+  #   - official_errata
+  #   - official_supplement
+  #   - unofficial_rulebook
+  #   - unofficial_faq
+  #   - community_discussion
+  #   - wiki
+  #   - other
+
+UploadDocumentResponse:
+  type: object
+  additionalProperties: false
+  required: [document_id, status]
+  properties:
+    document_id:
+      type: string
+    status:
+      type: string
+      enum: [processing]
+
+ErrorResponse:
+  type: object
+  additionalProperties: false
+  required: [error]
+  properties:
+    error:
+      $ref: "#/ApiError"
+    request_id:
+      type: string
+
+ApiError:
+  type: object
+  additionalProperties: false
+  required: [code, message]
+  properties:
+    code:
+      type: string
+      enum:
+        - INVALID_REQUEST
+        - GAME_NOT_FOUND
+        - RULEBOOK_NOT_FOUND
+        - DOCUMENT_NOT_FOUND
+        - UPLOAD_FAILED
+        - PROCESSING_FAILED
+        - RETRIEVAL_FAILED
+        - LLM_ERROR
+        - INTERNAL_ERROR
+    message:
+      type: string
+    details:
+      nullable: true
+      description: Optional structured or scalar error details.

@@ -1,0 +1,76 @@
+import json
+import uuid
+from email.parser import BytesParser
+from email.policy import default
+from typing import Any
+
+from shared.http import ApiError, body_bytes, error_response, header, request_id, response
+from shared.validation import validate_metadata
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    req_id = request_id(context)
+    try:
+        metadata, filename, pdf = parse_upload(event)
+        validate_metadata(metadata)
+        validate_pdf(filename, pdf)
+        return response(
+            202,
+            {"document_id": f"doc_{uuid.uuid4().hex}", "status": "processing"},
+        )
+    except ApiError as exc:
+        return error_response(exc, req_id)
+    except Exception:
+        return error_response(
+            ApiError(500, "INTERNAL_ERROR", "An unexpected error occurred."), req_id
+        )
+
+
+def parse_upload(event: dict[str, Any]) -> tuple[Any, str, bytes]:
+    content_type = header(event, "content-type") or ""
+    if not content_type.lower().startswith("multipart/form-data;"):
+        raise ApiError(
+            415, "INVALID_REQUEST", "Content-Type must be multipart/form-data."
+        )
+    raw = body_bytes(event)
+    if not raw:
+        raise ApiError(400, "INVALID_REQUEST", "A multipart request body is required.")
+    message = BytesParser(policy=default).parsebytes(
+        b"Content-Type: " + content_type.encode("ascii") + b"\r\n\r\n" + raw
+    )
+    if not message.is_multipart():
+        raise ApiError(400, "INVALID_REQUEST", "The multipart request is invalid.")
+    parts: dict[str, Any] = {}
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if name not in {"metadata", "file"}:
+            raise ApiError(400, "INVALID_REQUEST", f"Unknown multipart field: {name}.")
+        if name in parts:
+            raise ApiError(400, "INVALID_REQUEST", f"The {name} part was provided twice.")
+        parts[name] = part
+    if "metadata" not in parts or "file" not in parts:
+        raise ApiError(
+            400, "INVALID_REQUEST", "Both metadata and file parts are required."
+        )
+    metadata_part = parts["metadata"]
+    if metadata_part.get_content_type() != "application/json":
+        raise ApiError(
+            415, "INVALID_REQUEST", "The metadata part must use application/json."
+        )
+    try:
+        metadata = json.loads(metadata_part.get_payload(decode=True))
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError) as exc:
+        raise ApiError(400, "INVALID_REQUEST", "The metadata part is not valid JSON.") from exc
+    file_part = parts["file"]
+    if file_part.get_content_type() != "application/pdf":
+        raise ApiError(415, "INVALID_REQUEST", "The file part must use application/pdf.")
+    filename = file_part.get_filename() or ""
+    return metadata, filename, file_part.get_payload(decode=True) or b""
+
+
+def validate_pdf(filename: str, value: bytes) -> None:
+    if not filename.lower().endswith(".pdf"):
+        raise ApiError(400, "INVALID_REQUEST", "The uploaded filename must end in .pdf.")
+    if not value.startswith(b"%PDF-"):
+        raise ApiError(400, "INVALID_REQUEST", "The uploaded file is not a valid PDF.")
+
