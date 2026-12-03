@@ -14,3 +14,15 @@ variable "assume_role_arn" {
   type        = string
   default     = null
 }
+
+variable "data_bucket_name" {
+  description = "Optional globally unique data bucket name. Defaults to a readable environment-specific name."
+  type        = string
+  default     = null
+}
+
+variable "data_bucket_cors_allowed_origins" {
+  description = "Browser origins allowed to use future presigned upload URLs."
+  type        = list(string)
+  default     = ["http://localhost:3000", "http://localhost:5173"]
+}
