@@ -1,4 +1,6 @@
 import json
+import os
+import re
 import uuid
 from email.parser import BytesParser
 from email.policy import default
@@ -8,15 +10,49 @@ from shared.http import ApiError, body_bytes, error_response, header, request_id
 from shared.validation import validate_metadata
 
 
+def _aws_client(service_name: str) -> Any:
+    import boto3
+
+    return boto3.client(service_name)
+
+
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     req_id = request_id(context)
     try:
         metadata, filename, pdf = parse_upload(event)
-        validate_metadata(metadata)
+        metadata = validate_metadata(metadata)
         validate_pdf(filename, pdf)
+        document_id = f"doc_{uuid.uuid4().hex}"
+        bucket = os.environ["BGA_RAW_BUCKET"]
+        state_machine_arn = os.environ["BGA_STATE_MACHINE_ARN"]
+        raw_prefix = os.environ.get("BGA_RAW_PREFIX", "raw/").strip("/")
+        raw_key = f"{raw_prefix}/{document_id}.pdf"
+
+        pipeline_metadata = {
+            **metadata,
+            "game_id": metadata.get("game_id") or _slug(metadata["game_name"]),
+            "source_id": metadata.get("source_id") or document_id,
+        }
+        _aws_client("s3").put_object(
+            Bucket=bucket,
+            Key=raw_key,
+            Body=pdf,
+            ContentType="application/pdf",
+        )
+        _aws_client("stepfunctions").start_execution(
+            stateMachineArn=state_machine_arn,
+            input=json.dumps(
+                {
+                    "document_id": document_id,
+                    "raw_bucket": bucket,
+                    "raw_key": raw_key,
+                    "metadata": pipeline_metadata,
+                }
+            ),
+        )
         return response(
             202,
-            {"document_id": f"doc_{uuid.uuid4().hex}", "status": "processing"},
+            {"document_id": document_id, "status": "processing"},
         )
     except ApiError as exc:
         return error_response(exc, req_id)
@@ -73,4 +109,9 @@ def validate_pdf(filename: str, value: bytes) -> None:
         raise ApiError(400, "INVALID_REQUEST", "The uploaded filename must end in .pdf.")
     if not value.startswith(b"%PDF-"):
         raise ApiError(400, "INVALID_REQUEST", "The uploaded file is not a valid PDF.")
+
+
+def _slug(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug or "game"
 

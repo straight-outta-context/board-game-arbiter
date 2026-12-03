@@ -71,13 +71,34 @@ def test_games_returns_model_game_list():
     assert decoded(result) == {"games": ["Catan", "Ticket to Ride: Europe"]}
 
 
-def test_document_accepts_valid_metadata_and_pdf():
+def test_document_accepts_valid_metadata_and_pdf(monkeypatch):
+    calls = {}
+
+    class Client:
+        def __init__(self, service):
+            self.service = service
+
+        def put_object(self, **kwargs):
+            calls["put_object"] = kwargs
+
+        def start_execution(self, **kwargs):
+            calls["start_execution"] = kwargs
+
+    monkeypatch.setenv("BGA_RAW_BUCKET", "test-bucket")
+    monkeypatch.setenv("BGA_STATE_MACHINE_ARN", "test-state-machine")
+    monkeypatch.setattr("handlers.documents._aws_client", Client)
     event = multipart(
         {"game_name": "Catan", "authority": "official", "source_title": "Rules"}
     )
     result = documents_handler(event, CONTEXT)
     assert result["statusCode"] == 202
     assert decoded(result)["status"] == "processing"
+    document_id = decoded(result)["document_id"]
+    assert calls["put_object"]["Key"] == f"raw/{document_id}.pdf"
+    execution_input = json.loads(calls["start_execution"]["input"])
+    assert execution_input["document_id"] == document_id
+    assert execution_input["metadata"]["game_id"] == "catan"
+    assert execution_input["metadata"]["source_id"] == document_id
 
 
 def test_document_rejects_non_pdf_content():
