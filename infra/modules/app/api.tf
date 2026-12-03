@@ -1,5 +1,5 @@
 module "api" {
-  source = "../api"
+  source = "./api"
 
   environment = var.environment
 }
