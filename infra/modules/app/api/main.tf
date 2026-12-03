@@ -21,6 +21,9 @@ module "lambda" {
   memory_size        = var.lambda_memory_size
   timeout            = var.lambda_timeout
   log_retention_days = var.log_retention_days
+  vector_bucket_name = var.vector_bucket_name
+  vector_index_name  = var.vector_index_name
+  expose_errors      = var.environment != "prod"
 }
 
 module "gateway" {

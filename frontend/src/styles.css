@@ -26,6 +26,10 @@ label { font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transfo
 input, select, textarea { width: 100%; border: 1px solid #a9afa7; border-radius: 0; padding: 12px 13px; color: #18241f; background: #fffdf7; font: inherit; outline: none; }
 input:focus, select:focus, textarea:focus { border-color: #d24a32; box-shadow: 0 0 0 2px #d24a3222; }
 textarea { resize: vertical; }
+.retrieval-option { display: flex; align-items: flex-start; gap: 11px; margin: 5px 0 2px; padding: 12px 13px; border: 1px solid #c9c0ae; background: #eee8dc; cursor: pointer; letter-spacing: 0; text-transform: none; }
+.retrieval-option input { width: 18px; height: 18px; margin: 1px 0 0; padding: 0; accent-color: #d24a32; flex: 0 0 auto; }
+.retrieval-option span { display: grid; gap: 3px; font-size: .85rem; }
+.retrieval-option small { color: #68756e; font-size: .76rem; font-weight: 400; line-height: 1.35; }
 button { border: 0; padding: 13px 18px; background: #d24a32; color: #fff; font: 700 .82rem "DM Sans", sans-serif; letter-spacing: .05em; text-transform: uppercase; cursor: pointer; margin-top: 8px; transition: transform .15s, background .15s; }
 button:hover:not(:disabled) { background: #b83c28; transform: translateY(-1px); }
 button:disabled { opacity: .6; cursor: wait; }
@@ -34,7 +38,11 @@ button.secondary { margin: 0; background: #f0b94e; color: #18241f; min-width: 12
 .two-col > div { display: grid; gap: 10px; }
 .file-picker { border: 1px dashed #8c968e; background: #ebe6db; padding: 15px; text-align: center; cursor: pointer; margin-top: 12px; }
 .file-picker input { border: 0; background: none; padding: 7px 0 0; font-size: .8rem; }
-.status { margin: 5px 0 0; font-size: .82rem; }
+.status { margin: 5px 0 0; font-size: .82rem; min-width: 0; }
+.status > p { margin: 0; }
+.status details { margin-top: 8px; }
+.status summary { cursor: pointer; font-weight: 700; }
+.status pre { max-width: 100%; overflow: auto; margin: 8px 0 0; padding: 10px; background: #261f1d; color: #ffd7d0; white-space: pre-wrap; overflow-wrap: anywhere; font: .75rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .status.success { color: #2c7953; }
 .status.error { color: #b52f22; }
 .connection .status.success { color: #82d7a8; }

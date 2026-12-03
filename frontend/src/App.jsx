@@ -2,19 +2,59 @@ import { useEffect, useState } from "react";
 
 const DEFAULT_URL = import.meta.env.VITE_API_BASE_URL || "";
 
+class EndpointError extends Error {
+  constructor(status, payload, rawBody) {
+    const message = payload?.error?.message || rawBody || `Request failed (${status})`;
+    super(message);
+    this.name = "EndpointError";
+    this.status = status;
+    this.payload = payload;
+    this.rawBody = rawBody;
+  }
+}
+
 async function apiRequest(baseUrl, path, options = {}) {
   if (!baseUrl.trim()) throw new Error("Enter your API Gateway URL first.");
   const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, options);
-  const data = await response.json().catch(() => ({}));
+  const rawBody = await response.text();
+  let data = {};
+  try {
+    data = rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    // Keep the raw response available when an upstream service does not return JSON.
+  }
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Request failed (${response.status})`);
+    throw new EndpointError(response.status, data, rawBody);
   }
   return data;
 }
 
+function errorStatus(error) {
+  return {
+    type: "error",
+    message: error.message,
+    httpStatus: error.status,
+    payload: error.payload,
+    rawBody: error.rawBody,
+  };
+}
+
 function Status({ value }) {
   if (!value.message) return null;
-  return <p className={`status ${value.type}`} role="status">{value.message}</p>;
+  const responseBody = value.payload && Object.keys(value.payload).length
+    ? JSON.stringify(value.payload, null, 2)
+    : value.rawBody;
+  return (
+    <div className={`status ${value.type}`} role="status">
+      <p>{value.httpStatus ? `HTTP ${value.httpStatus}: ` : ""}{value.message}</p>
+      {responseBody && (
+        <details>
+          <summary>Endpoint response</summary>
+          <pre>{responseBody}</pre>
+        </details>
+      )}
+    </div>
+  );
 }
 
 export default function App() {
@@ -23,6 +63,7 @@ export default function App() {
   const [gamesStatus, setGamesStatus] = useState({});
   const [gameName, setGameName] = useState("");
   const [query, setQuery] = useState("");
+  const [useRetrieval, setUseRetrieval] = useState(true);
   const [conversationId, setConversationId] = useState("");
   const [answer, setAnswer] = useState(null);
   const [chatStatus, setChatStatus] = useState({});
@@ -37,7 +78,7 @@ export default function App() {
       if (!gameName && data.games?.length) setGameName(data.games[0]);
       setGamesStatus({ type: "success", message: `${data.games?.length || 0} games available` });
     } catch (error) {
-      setGamesStatus({ type: "error", message: error.message });
+      setGamesStatus(errorStatus(error));
     }
   };
 
@@ -58,7 +99,7 @@ export default function App() {
     setChatStatus({ type: "loading", message: "Consulting the rulebook…" });
     setAnswer(null);
     try {
-      const body = { game_name: gameName, query };
+      const body = { game_name: gameName, query, use_retrieval: useRetrieval };
       if (conversationId) body.conversation_id = conversationId;
       const data = await apiRequest(apiUrl, "/v1/chat", {
         method: "POST",
@@ -69,7 +110,7 @@ export default function App() {
       setAnswer(data);
       setChatStatus({ type: "success", message: "Ruling ready" });
     } catch (error) {
-      setChatStatus({ type: "error", message: error.message });
+      setChatStatus(errorStatus(error));
     }
   };
 
@@ -97,7 +138,7 @@ export default function App() {
       setUploadStatus({ type: "success", message: `Accepted: ${data.document_id} (${data.status})` });
       form.reset();
     } catch (error) {
-      setUploadStatus({ type: "error", message: error.message });
+      setUploadStatus(errorStatus(error));
     } finally {
       setUploading(false);
     }
@@ -136,6 +177,18 @@ export default function App() {
             )}
             <label htmlFor="query">Question</label>
             <textarea id="query" rows="5" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Can I build a road through another player's settlement?" required />
+            <label className="retrieval-option" htmlFor="useRetrieval">
+              <input
+                id="useRetrieval"
+                type="checkbox"
+                checked={useRetrieval}
+                onChange={(e) => setUseRetrieval(e.target.checked)}
+              />
+              <span>
+                Search rulebooks
+                <small>Use retrieved passages and return source citations.</small>
+              </span>
+            </label>
             <button type="submit" disabled={chatStatus.type === "loading"}>Ask the arbiter</button>
             <Status value={chatStatus} />
           </form>

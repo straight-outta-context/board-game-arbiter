@@ -33,3 +33,13 @@ variable "cors_allow_origins" {
   default     = ["*"]
 }
 
+variable "vector_bucket_name" {
+  description = "S3 Vectors bucket queried by the chat Lambda."
+  type        = string
+}
+
+variable "vector_index_name" {
+  description = "S3 Vectors index queried by the chat Lambda."
+  type        = string
+}
+

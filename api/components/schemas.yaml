@@ -12,6 +12,10 @@ ChatRequest:
     conversation_id:
       type: string
       nullable: true
+    use_retrieval:
+      type: boolean
+      default: true
+      description: Whether to retrieve supporting rule passages before generating an answer.
 
 ChatResponse:
   type: object

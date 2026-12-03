@@ -36,7 +36,7 @@ def multipart(metadata, file_value=b"%PDF-1.7\ncontent", filename="rules.pdf"):
 def test_chat_accepts_valid_request_and_empty_sources(monkeypatch):
     monkeypatch.setattr(
         "handlers.chat.answer_question",
-        lambda game_name, query: {
+        lambda game_name, query, use_retrieval: {
             "game_name": game_name,
             "answer": "No ruling found.",
             "sources": [],
@@ -53,6 +53,40 @@ def test_chat_accepts_valid_request_and_empty_sources(monkeypatch):
     assert decoded(result)["sources"] == []
 
 
+def test_chat_passes_use_retrieval_to_model(monkeypatch):
+    calls = []
+
+    def fake_answer(game_name, query, use_retrieval):
+        calls.append(use_retrieval)
+        return {"game_name": game_name, "answer": "No.", "sources": []}
+
+    monkeypatch.setattr("handlers.chat.answer_question", fake_answer)
+    result = chat_handler(
+        {
+            "headers": {"content-type": "application/json"},
+            "body": json.dumps(
+                {"game_name": "Catan", "query": "Can I build?", "use_retrieval": False}
+            ),
+        },
+        CONTEXT,
+    )
+    assert result["statusCode"] == 200
+    assert calls == [False]
+
+
+def test_chat_rejects_non_boolean_use_retrieval():
+    result = chat_handler(
+        {
+            "headers": {"content-type": "application/json"},
+            "body": json.dumps(
+                {"game_name": "Catan", "query": "Can I build?", "use_retrieval": "false"}
+            ),
+        },
+        CONTEXT,
+    )
+    assert result["statusCode"] == 400
+
+
 def test_chat_rejects_missing_query():
     result = chat_handler(
         {
@@ -63,6 +97,26 @@ def test_chat_rejects_missing_query():
     )
     assert result["statusCode"] == 400
     assert decoded(result)["error"]["code"] == "INVALID_REQUEST"
+
+
+def test_chat_exposes_unhandled_error_details_only_when_enabled(monkeypatch):
+    monkeypatch.setenv("ARBITER_EXPOSE_ERRORS", "true")
+    monkeypatch.setattr(
+        "handlers.chat.answer_question",
+            lambda *_, **__: (_ for _ in ()).throw(RuntimeError("model unavailable")),
+    )
+    result = chat_handler(
+        {
+            "headers": {"content-type": "application/json"},
+            "body": json.dumps({"game_name": "Catan", "query": "Can I build?"}),
+        },
+        CONTEXT,
+    )
+    assert result["statusCode"] == 500
+    assert decoded(result)["error"]["details"] == {
+        "type": "RuntimeError",
+        "message": "model unavailable",
+    }
 
 
 def test_games_returns_model_game_list():

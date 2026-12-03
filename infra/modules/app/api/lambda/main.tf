@@ -50,6 +50,31 @@ resource "aws_iam_role_policy_attachment" "logs" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+data "aws_iam_policy_document" "model_access" {
+  statement {
+    sid = "InvokeBedrockModels"
+    actions = [
+      "bedrock:InvokeModel",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "QueryRulesIndex"
+    actions = [
+      "s3vectors:GetVectors",
+      "s3vectors:QueryVectors",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "model_access" {
+  name   = "${var.name}-model-access"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.model_access.json
+}
+
 resource "aws_cloudwatch_log_group" "this" {
   for_each          = var.functions
   name              = "/aws/lambda/${var.name}-${each.key}"
@@ -70,6 +95,18 @@ resource "aws_lambda_function" "this" {
   memory_size      = var.memory_size
   timeout          = var.timeout
 
-  depends_on = [aws_cloudwatch_log_group.this, aws_iam_role_policy_attachment.logs]
+  environment {
+    variables = {
+      ARBITER_VECTOR_BUCKET = var.vector_bucket_name
+      ARBITER_VECTOR_INDEX  = var.vector_index_name
+      ARBITER_EXPOSE_ERRORS = tostring(var.expose_errors)
+    }
+  }
+
+  depends_on = [
+    aws_cloudwatch_log_group.this,
+    aws_iam_role_policy_attachment.logs,
+    aws_iam_role_policy.model_access,
+  ]
 }
 
