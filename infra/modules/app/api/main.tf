@@ -1,0 +1,37 @@
+locals {
+  name             = "bga-${var.environment}-api"
+  source_dir       = abspath("${path.module}/../../../../api/gateway/src")
+  model_source_dir = abspath("${path.module}/../../../../model")
+
+  functions = {
+    chat      = { handler = "handlers.chat.lambda_handler", route_key = "POST /v1/chat" }
+    games     = { handler = "handlers.games.lambda_handler", route_key = "GET /v1/games" }
+    documents = { handler = "handlers.documents.lambda_handler", route_key = "POST /v1/documents" }
+  }
+}
+
+module "lambda" {
+  source = "./lambda"
+
+  name               = local.name
+  source_dir         = local.source_dir
+  model_source_dir   = local.model_source_dir
+  functions          = local.functions
+  runtime            = var.lambda_runtime
+  memory_size        = var.lambda_memory_size
+  timeout            = var.lambda_timeout
+  log_retention_days = var.log_retention_days
+  vector_bucket_name = var.vector_bucket_name
+  vector_index_name  = var.vector_index_name
+  expose_errors      = var.environment != "prod"
+}
+
+module "gateway" {
+  source = "./gateway"
+
+  name               = local.name
+  functions          = module.lambda.functions
+  cors_allow_origins = var.cors_allow_origins
+  log_retention_days = var.log_retention_days
+}
+

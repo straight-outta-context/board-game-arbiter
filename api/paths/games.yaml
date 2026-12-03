@@ -1,0 +1,16 @@
+get:
+  operationId: listGames
+  summary: List games with ready documents
+  tags: [Games]
+  responses:
+    "200":
+      description: Distinct, normalized game names that are available for chat.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas.yaml#/GamesResponse
+          example:
+            games: [Catan, Ticket to Ride, Wingspan]
+    "500":
+      $ref: ../components/responses.yaml#/InternalError
+

@@ -1,0 +1,112 @@
+locals {
+  archive_path = "${path.root}/.terraform/${var.name}.zip"
+  package_files = merge(
+    {
+      for filename in fileset(var.source_dir, "**") : "api/${filename}" => {
+        path     = "${var.source_dir}/${filename}"
+        filename = filename
+      } if !strcontains(filename, "__pycache__") && !endswith(filename, ".pyc")
+    },
+    {
+      for filename in fileset(var.model_source_dir, "arbiter/**") : "model/${filename}" => {
+        path     = "${var.model_source_dir}/${filename}"
+        filename = filename
+      } if !strcontains(filename, "__pycache__") && !endswith(filename, ".pyc")
+    },
+  )
+}
+
+data "archive_file" "this" {
+  type        = "zip"
+  output_path = local.archive_path
+
+  dynamic "source" {
+    for_each = local.package_files
+    content {
+      content  = file(source.value.path)
+      filename = source.value.filename
+    }
+  }
+}
+
+data "aws_iam_policy_document" "assume_role" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "this" {
+  name               = "${var.name}-lambda"
+  description        = "Execution role for the Board Game Arbiter API Lambdas"
+  assume_role_policy = data.aws_iam_policy_document.assume_role.json
+}
+
+resource "aws_iam_role_policy_attachment" "logs" {
+  role       = aws_iam_role.this.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+data "aws_iam_policy_document" "model_access" {
+  statement {
+    sid = "InvokeBedrockModels"
+    actions = [
+      "bedrock:InvokeModel",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "QueryRulesIndex"
+    actions = [
+      "s3vectors:GetVectors",
+      "s3vectors:QueryVectors",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "model_access" {
+  name   = "${var.name}-model-access"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.model_access.json
+}
+
+resource "aws_cloudwatch_log_group" "this" {
+  for_each          = var.functions
+  name              = "/aws/lambda/${var.name}-${each.key}"
+  retention_in_days = var.log_retention_days
+}
+
+resource "aws_lambda_function" "this" {
+  for_each      = var.functions
+  function_name = "${var.name}-${each.key}"
+  description   = "Handles ${each.value.route_key}"
+  role          = aws_iam_role.this.arn
+  handler       = each.value.handler
+  runtime       = var.runtime
+  architectures = ["arm64"]
+
+  filename         = data.archive_file.this.output_path
+  source_code_hash = data.archive_file.this.output_base64sha256
+  memory_size      = var.memory_size
+  timeout          = var.timeout
+
+  environment {
+    variables = {
+      ARBITER_VECTOR_BUCKET = var.vector_bucket_name
+      ARBITER_VECTOR_INDEX  = var.vector_index_name
+      ARBITER_EXPOSE_ERRORS = tostring(var.expose_errors)
+    }
+  }
+
+  depends_on = [
+    aws_cloudwatch_log_group.this,
+    aws_iam_role_policy_attachment.logs,
+    aws_iam_role_policy.model_access,
+  ]
+}
+
