@@ -31,12 +31,13 @@
     - It asks for each teammate's username, email, name, and role in turn. Leave the username empty when you are done.
     - Creating the dev and prod accounts can take a few minutes.
     - On GitHub, it makes dev the default branch, adds the dev and prod environments with the values the workflows need, and adds the branch rules for main and dev.
-    - It asks every question each time and saves nothing. To change something later, such as adding a teammate, run it again and give the new answers. Anyone you leave out loses their sign-in.
+    - It saves your answers in infra/org/terraform.tfvars and infra/access/terraform.tfvars, which git ignores. Later runs use those files instead of asking again. To change something, such as adding a teammate, edit the file and run ./setup.sh again. Anyone you remove from team_members loses their sign-in.
+    - To change a role's permissions, edit infra/org/identity_center.tf and run ./setup.sh again.
 18. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
 
 # Tear Down
 
-1. To undo everything setup.sh and the workflows created, sign in with `aws sso login --profile bga-admin` and run `./full-teardown.sh` from the infra folder. Type your management account ID when it asks. It removes the GitHub repository settings that setup.sh added, destroys everything in prod and dev, removes the GitHub deploy roles, deletes your teammates' sign-ins and the budget, closes the dev and prod accounts, and deletes the state bucket. Only what you made by hand in First-Time Setup is left, and none of it costs money.
+1. To undo everything setup.sh and the workflows created, sign in with `aws sso login --profile bga-admin` and run `./full-teardown.sh` from the infra folder. Type your management account ID when it asks. It removes the GitHub repository settings that setup.sh added, destroys everything in prod and dev, removes the GitHub deploy roles, deletes your teammates' sign-ins and the budget, closes the dev and prod accounts, deletes the state bucket, and deletes the answers setup.sh saved. Only what you made by hand in First-Time Setup is left, and none of it costs money.
     - If it finds resources in dev or prod that Terraform did not make, it stops and lists them. Closing an account does not always stop their charges, so delete them by hand and run it again.
     - Closed accounts stay in your Organization as suspended for 90 days, and you can reopen one in that time by signing in as its root user. After that, AWS removes them for good.
     - The leftover check only finds resources with tags, so look at Billing in the console a day later to make sure nothing is still costing money.
@@ -58,13 +59,13 @@
 12. Every push to dev deploys to the dev environment.
 13. Merging a pull request from dev into main deploys to prod. The platform engineer can also run this workflow by hand, for example to rebuild prod after a tear down.
 14. Each environment has a tear down workflow that removes everything in it, including storage. Only the platform engineer can tear down prod. The prod tear down workflow checks who started it and stops unless it is the platform engineer.
-15. The platform engineer owns infra/ and the deployment and tear down workflows. The data engineer owns the data ingestion workflow, and the platform engineer gives it the AWS permissions it needs.
+15. The platform engineer owns infra/, the GitHub workflows, and every AWS permission. Team members may add storage for their own service, such as a bucket, in its own file in infra/modules/app/. The platform engineer writes the permissions for it and approves every change to infra/ before it reaches prod.
 16. Terraform is split into folders that run in order, each with its own state file. infra/org/ creates the accounts, sign-ins, and budget. infra/access/ lets GitHub Actions into the dev and prod accounts. infra/environments/dev/ and infra/environments/prod/ hold everything in each environment and are the only folders the workflows run. infra/modules/ holds shared building blocks, so dev and prod are built from the same code. A tear down only destroys an environment folder, so accounts, sign-ins, and the GitHub connection survive it.
-17. setup.sh asks for names, emails, and other personal settings every time it runs and does not save them, so nothing personal is stored in the repo.
+17. setup.sh saves its answers in terraform.tfvars files in the org and access folders. Git ignores these files, so nothing personal is stored in the repo. To change an answer, such as adding a teammate, edit the file and run setup.sh again.
 18. GitHub Actions uses a deploy role in the dev account and another in the prod account. Each has full admin access, but only inside its own account, and only workflows from this repo deploying to that environment can use it. Terraform has to create whatever services the team adds, so a narrower list of permissions would break deploys.
 19. A full tear down script, full-teardown.sh, undoes everything setup.sh and the workflows created, including closing the dev and prod accounts and deleting the state bucket. The platform engineer runs it from their own computer with the management account. Closed accounts' email addresses cannot be reused, so each rebuild uses new plus addresses.
 20. Team members may experiment in the dev console, but anything that needs to last goes into Terraform. Dev can be torn down at any time.
 21. Deploys and tear downs for the same environment wait in line instead of running at the same time, so two pushes close together do not collide.
 22. Repository settings, such as branch rules, environments, and variables, are set with gh commands in setup.sh instead of Terraform, so no tear down can ever delete a branch or the repository.
-23. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build. Each service gets its own file in that folder, so team members edit different files and dev and prod always match.
+23. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build. Each service gets its own file in that folder, so dev and prod always match.
 24. Every Terraform variable a team member adds needs a default value, and every S3 bucket needs force_destroy = true. Tear downs only pass in the region and account, and a bucket with files in it cannot be deleted otherwise.
