@@ -48,12 +48,22 @@ def optional_string(value: dict[str, Any], field: str) -> str | None:
 
 
 def validate_chat_request(value: dict[str, Any]) -> dict[str, Any]:
-    reject_unknown_fields(value, {"game_name", "query", "conversation_id"}, "request")
+    reject_unknown_fields(
+        value,
+        {"game_name", "query", "conversation_id", "use_retrieval"},
+        "request",
+    )
     conversation_id = optional_string(value, "conversation_id")
+    use_retrieval = value.get("use_retrieval", True)
+    if not isinstance(use_retrieval, bool):
+        raise ApiError(
+            400, "INVALID_REQUEST", "The use_retrieval field must be a boolean."
+        )
     return {
         "game_name": required_string(value, "game_name"),
         "query": required_string(value, "query"),
         "conversation_id": conversation_id,
+        "use_retrieval": use_retrieval,
     }
 
 

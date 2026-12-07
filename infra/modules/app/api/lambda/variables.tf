@@ -41,3 +41,19 @@ variable "log_retention_days" {
   description = "CloudWatch log retention."
 }
 
+variable "vector_bucket_name" {
+  description = "S3 Vectors bucket queried by the arbiter."
+  type        = string
+}
+
+variable "vector_index_name" {
+  description = "S3 Vectors index queried by the arbiter."
+  type        = string
+}
+
+variable "expose_errors" {
+  description = "Whether API responses may include internal exception details."
+  type        = bool
+  default     = false
+}
+

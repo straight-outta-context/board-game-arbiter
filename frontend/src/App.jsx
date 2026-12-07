@@ -2,6 +2,17 @@ import { useEffect, useState } from "react";
 
 const DEFAULT_URL = import.meta.env.VITE_API_BASE_URL || "";
 
+class EndpointError extends Error {
+  constructor(status, payload, rawBody) {
+    const message = payload?.error?.message || rawBody || `Request failed (${status})`;
+    super(message);
+    this.name = "EndpointError";
+    this.status = status;
+    this.payload = payload;
+    this.rawBody = rawBody;
+  }
+}
+
 async function apiRequest(baseUrl, path, options = {}) {
   if (!baseUrl.trim()) throw new Error("Enter your API Gateway URL first.");
   const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, options);
@@ -41,7 +52,7 @@ function Status({ value }) {
     <div className={`status ${value.type}`} role="status">
       <p>{value.httpStatus ? `HTTP ${value.httpStatus}: ` : ""}{value.message}</p>
       {responseBody && (
-        <details open>
+        <details>
           <summary>Endpoint response</summary>
           <pre>{responseBody}</pre>
         </details>
@@ -56,6 +67,7 @@ export default function App() {
   const [gamesStatus, setGamesStatus] = useState({});
   const [gameName, setGameName] = useState("");
   const [query, setQuery] = useState("");
+  const [useRetrieval, setUseRetrieval] = useState(true);
   const [conversationId, setConversationId] = useState("");
   const [answer, setAnswer] = useState(null);
   const [chatStatus, setChatStatus] = useState({});
@@ -91,7 +103,7 @@ export default function App() {
     setChatStatus({ type: "loading", message: "Consulting the rulebook…" });
     setAnswer(null);
     try {
-      const body = { game_name: gameName, query };
+      const body = { game_name: gameName, query, use_retrieval: useRetrieval };
       if (conversationId) body.conversation_id = conversationId;
       const data = await apiRequest(apiUrl, "/v1/chat", {
         method: "POST",
@@ -169,6 +181,18 @@ export default function App() {
             )}
             <label htmlFor="query">Question</label>
             <textarea id="query" rows="5" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Can I build a road through another player's settlement?" required />
+            <label className="retrieval-option" htmlFor="useRetrieval">
+              <input
+                id="useRetrieval"
+                type="checkbox"
+                checked={useRetrieval}
+                onChange={(e) => setUseRetrieval(e.target.checked)}
+              />
+              <span>
+                Search rulebooks
+                <small>Use retrieved passages and return source citations.</small>
+              </span>
+            </label>
             <button type="submit" disabled={chatStatus.type === "loading"}>Ask the arbiter</button>
             <Status value={chatStatus} />
           </form>

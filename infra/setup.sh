@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Sets up everything Terraform manages outside the dev and prod environments:
-#   1. Asks for the project's settings. It asks every time and saves nothing, so
-#      whatever you answer this run is what AWS ends up with.
+#   1. Asks for the project's settings the first time and saves them in
+#      org/terraform.tfvars and access/terraform.tfvars. Later runs use those files.
 #   2. Creates the state bucket if it does not exist.
 #   3. Runs the org folder, then the access folder.
 #   4. Sets up the GitHub repository's variables, environments, and branch rules.
@@ -23,10 +23,10 @@ export AWS_PROFILE="${AWS_PROFILE:-bga-admin}"
 ask() {
   local answer
   if [[ -n "${2:-}" ]]; then
-    read -r -p "$1 [$2]: " answer
+    read -e -r -p "$1 [$2]: " answer
     echo "${answer:-$2}"
   else
-    read -r -p "$1: " answer
+    read -e -r -p "$1: " answer
     echo "$answer"
   fi
 }
@@ -49,54 +49,96 @@ echo "Management account: $ACCOUNT_ID"
 echo "Region:             $REGION"
 echo "State bucket:       $BUCKET"
 
-# 1. Ask for the settings. Terraform reads any environment variable that starts with
-#    TF_VAR_ as the value of the variable with the same name.
+# 1. Get the settings. The first run asks for them and saves them in terraform.tfvars
+#    files, which Terraform reads on its own and git ignores. Later runs use the saved
+#    files, so to change a setting, edit the file and run this again.
 
-echo
-echo "The dev and prod accounts each need their own email address. You can use plus"
-echo "addresses of your own email, such as name+bga-dev@gmail.com and name+bga-prod@gmail.com."
-echo "After a full tear down, use new addresses, since a closed account's email cannot be reused."
-TF_VAR_dev_account_email=$(ask "Email for the dev account")
-TF_VAR_prod_account_email=$(ask "Email for the prod account")
-TF_VAR_admin_user_name=$(ask "Your IAM Identity Center username")
-TF_VAR_budget_alert_email=$(ask "Email for budget alerts")
-TF_VAR_budget_limit_usd=$(ask "Monthly budget in US dollars" "100")
+ORG_ANSWERS=org/terraform.tfvars
+ACCESS_ANSWERS=access/terraform.tfvars
 
-echo
-echo "Now enter every teammate, one at a time. Anyone you leave out loses their sign-in."
-echo "Leave the username empty when you are done."
-TF_VAR_team_members="{"
-while true; do
-  USERNAME=$(ask "Teammate username")
-  [[ -z "$USERNAME" ]] && break
-  EMAIL=$(ask "  Email")
-  FIRST=$(ask "  First name")
-  LAST=$(ask "  Last name")
-  ROLE=""
-  until [[ "$ROLE" == "model-eng" || "$ROLE" == "data-eng" || "$ROLE" == "frontend-eng" ]]; do
-    ROLE=$(ask "  Role (model-eng, data-eng, or frontend-eng)")
+if [[ -f "$ORG_ANSWERS" && -f "$ACCESS_ANSWERS" ]]; then
+  echo
+  echo "Using the answers saved in infra/$ORG_ANSWERS and infra/$ACCESS_ANSWERS."
+  echo "To change one, such as adding a teammate, edit that file and run this again."
+else
+  echo
+  echo "The dev and prod accounts each need their own email address. You can use plus"
+  echo "addresses of your own email, such as name+bga-dev@gmail.com and name+bga-prod@gmail.com."
+  echo "After a full tear down, use new addresses, since a closed account's email cannot be reused."
+  DEV_EMAIL=$(ask "Email for the dev account")
+  PROD_EMAIL=$(ask "Email for the prod account")
+  ADMIN_USER=$(ask "Your IAM Identity Center username")
+  BUDGET_EMAIL=$(ask "Email for budget alerts")
+  BUDGET_LIMIT=$(ask "Monthly budget in US dollars" "100")
+
+  echo
+  echo "Now enter every teammate, one at a time. Leave the username empty when you are done."
+  TEAM=""
+  while true; do
+    USERNAME=$(ask "Teammate username")
+    [[ -z "$USERNAME" ]] && break
+    EMAIL=$(ask "  Email")
+    FIRST=$(ask "  First name")
+    LAST=$(ask "  Last name")
+    ROLE=""
+    until [[ "$ROLE" == "model-eng" || "$ROLE" == "data-eng" || "$ROLE" == "frontend-eng" ]]; do
+      ROLE=$(ask "  Role (model-eng, data-eng, or frontend-eng)")
+    done
+    TEAM+="  \"$USERNAME\" = { email = \"$EMAIL\", first_name = \"$FIRST\", last_name = \"$LAST\", role = \"$ROLE\" }"$'\n'
   done
-  TF_VAR_team_members+=" \"$USERNAME\" = { email = \"$EMAIL\", first_name = \"$FIRST\", last_name = \"$LAST\", role = \"$ROLE\" },"
-done
-TF_VAR_team_members+=" }"
 
-echo
-echo "Now enter the GitHub repository this project lives in. Write it as the owner, a"
-echo "slash, and the repository name, the same way it appears in the repository's URL."
-echo "For https://github.com/my-team/board-game-arbiter, enter my-team/board-game-arbiter."
-GUESS=$(git remote get-url origin 2>/dev/null | sed -E 's#.*github\.com[:/]##; s#\.git$##' || true)
-if [[ -n "$GUESS" ]]; then
-  echo "This folder's git remote points to $GUESS. Press Enter to use it."
+  echo
+  echo "Now enter the GitHub repository this project lives in. Write it as the owner, a"
+  echo "slash, and the repository name, the same way it appears in the repository's URL."
+  echo "For https://github.com/my-team/board-game-arbiter, enter my-team/board-game-arbiter."
+  GUESS=$(git remote get-url origin 2>/dev/null | sed -E 's#.*github\.com[:/]##; s#\.git$##' || true)
+  if [[ -n "$GUESS" ]]; then
+    echo "This folder's git remote points to $GUESS. Press Enter to use it."
+  fi
+  GITHUB_REPO=""
+  until [[ "$GITHUB_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; do
+    [[ -n "$GITHUB_REPO" ]] && echo "  That is not in owner/name form. Try again."
+    GITHUB_REPO=$(ask "GitHub repository" "$GUESS")
+  done
+
+  cat > "$ORG_ANSWERS" <<EOF
+# Saved by setup.sh. Git ignores this file. Edit it and run ./setup.sh again to make
+# changes. Anyone you remove from team_members loses their sign-in.
+
+dev_account_email  = "$DEV_EMAIL"
+prod_account_email = "$PROD_EMAIL"
+admin_user_name    = "$ADMIN_USER"
+budget_alert_email = "$BUDGET_EMAIL"
+budget_limit_usd   = $BUDGET_LIMIT
+
+# Role is model-eng, data-eng, or frontend-eng.
+team_members = {
+${TEAM}}
+EOF
+
+  cat > "$ACCESS_ANSWERS" <<EOF
+# Saved by setup.sh. Git ignores this file. Edit it and run ./setup.sh again to make
+# changes.
+
+github_repo = "$GITHUB_REPO"
+EOF
+
+  # Lines the file up the way Terraform formats it.
+  terraform fmt "$ORG_ANSWERS" > /dev/null
+
+  echo
+  echo "Saved your answers in infra/$ORG_ANSWERS and infra/$ACCESS_ANSWERS."
 fi
-TF_VAR_github_repo=""
-until [[ "$TF_VAR_github_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; do
-  [[ -n "$TF_VAR_github_repo" ]] && echo "  That is not in owner/name form. Try again."
-  TF_VAR_github_repo=$(ask "GitHub repository" "$GUESS")
-done
 
-export TF_VAR_dev_account_email TF_VAR_prod_account_email TF_VAR_admin_user_name \
-  TF_VAR_budget_alert_email TF_VAR_budget_limit_usd TF_VAR_team_members TF_VAR_github_repo
+GITHUB_REPO=$(sed -n 's/^github_repo *= *"\(.*\)"$/\1/p' "$ACCESS_ANSWERS")
+
+# These are worked out on every run, so they are not saved. Terraform reads any
+# environment variable that starts with TF_VAR_ as the value of that variable.
+# GitHub names the repo with its ID numbers in workflow sign-in tokens, so ask GitHub
+# for the exact name the deploy roles should trust.
+SUBJECT_PREFIX=$(gh api "repos/$GITHUB_REPO/actions/oidc/customization/sub" --jq .sub_claim_prefix)
 export TF_VAR_region="$REGION" TF_VAR_aws_profile="$AWS_PROFILE" TF_VAR_state_bucket="$BUCKET"
+export TF_VAR_github_subject_prefix="$SUBJECT_PREFIX"
 
 # 2. Create the state bucket.
 
@@ -128,7 +170,7 @@ done
 
 echo
 echo "Setting up the GitHub repository..."
-REPO="$TF_VAR_github_repo"
+REPO="$GITHUB_REPO"
 DEV_ACCOUNT=$(terraform -chdir=org output -raw dev_account_id)
 PROD_ACCOUNT=$(terraform -chdir=org output -raw prod_account_id)
 DEV_ROLE=$(terraform -chdir=access output -raw dev_deploy_role_arn)
