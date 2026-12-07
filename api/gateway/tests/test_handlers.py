@@ -135,11 +135,7 @@ def test_document_accepts_valid_metadata_and_pdf(monkeypatch):
         def put_object(self, **kwargs):
             calls["put_object"] = kwargs
 
-        def start_execution(self, **kwargs):
-            calls["start_execution"] = kwargs
-
     monkeypatch.setenv("BGA_RAW_BUCKET", "test-bucket")
-    monkeypatch.setenv("BGA_STATE_MACHINE_ARN", "test-state-machine")
     monkeypatch.setattr("handlers.documents._aws_client", Client)
     event = multipart(
         {"game_name": "Catan", "authority": "official", "source_title": "Rules"}
@@ -149,10 +145,6 @@ def test_document_accepts_valid_metadata_and_pdf(monkeypatch):
     assert decoded(result)["status"] == "processing"
     document_id = decoded(result)["document_id"]
     assert calls["put_object"]["Key"] == f"raw/{document_id}.pdf"
-    execution_input = json.loads(calls["start_execution"]["input"])
-    assert execution_input["document_id"] == document_id
-    assert execution_input["metadata"]["game_id"] == "catan"
-    assert execution_input["metadata"]["source_id"] == document_id
 
 
 def test_document_exposes_unhandled_error_details_only_when_enabled(monkeypatch):

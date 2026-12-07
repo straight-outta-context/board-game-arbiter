@@ -70,7 +70,22 @@ resource "aws_s3_bucket_cors_configuration" "data_pipeline" {
   }
 }
 
+# S3 folders are key prefixes. This marker makes raw/ visible before the first
+# document is uploaded; uploaded PDFs are stored below this prefix.
+resource "aws_s3_object" "raw_prefix" {
+  bucket  = aws_s3_bucket.data_pipeline.id
+  key     = "raw/"
+  content = ""
+
+  depends_on = [aws_s3_bucket_ownership_controls.data_pipeline]
+}
+
 output "data_bucket_name" {
   description = "S3 bucket containing raw/, extracted/, and chunks/."
   value       = aws_s3_bucket.data_pipeline.bucket
+}
+
+output "raw_prefix" {
+  description = "S3 key prefix where original PDF documents are stored."
+  value       = aws_s3_object.raw_prefix.key
 }
