@@ -28,32 +28,36 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         validate_pdf(filename, pdf)
         document_id = f"doc_{uuid.uuid4().hex}"
         bucket = os.environ["BGA_RAW_BUCKET"]
-        # state_machine_arn = os.environ["BGA_STATE_MACHINE_ARN"]
+        state_machine_arn = os.environ["BGA_STATE_MACHINE_ARN"]
         raw_prefix = os.environ.get("BGA_RAW_PREFIX", "raw/").strip("/")
         raw_key = f"{raw_prefix}/{document_id}.pdf"
 
-        # pipeline_metadata = {
-        #     **metadata,
-        #     "game_id": metadata.get("game_id") or _slug(metadata["game_name"]),
-        #     "source_id": metadata.get("source_id") or document_id,
-        # }
+        # TODO: the indexer rejects any game_id not in model/arbiter/games.json, and
+        # this slug only matches it for simple names. See "Unknown games" in
+        # data_pipeline/README.md.
+        pipeline_metadata = {
+            **metadata,
+            "game_id": metadata.get("game_id") or _slug(metadata["game_name"]),
+            "source_id": metadata.get("source_id") or document_id,
+        }
         _aws_client("s3").put_object(
             Bucket=bucket,
             Key=raw_key,
             Body=pdf,
             ContentType="application/pdf",
         )
-        # _aws_client("stepfunctions").start_execution(
-        #     stateMachineArn=state_machine_arn,
-        #     input=json.dumps(
-        #         {
-        #             "document_id": document_id,
-        #             "raw_bucket": bucket,
-        #             "raw_key": raw_key,
-        #             "metadata": pipeline_metadata,
-        #         }
-        #     ),
-        # )
+        _aws_client("stepfunctions").start_execution(
+            stateMachineArn=state_machine_arn,
+            name=document_id,
+            input=json.dumps(
+                {
+                    "document_id": document_id,
+                    "raw_bucket": bucket,
+                    "raw_key": raw_key,
+                    "metadata": pipeline_metadata,
+                }
+            ),
+        )
         return response(
             202,
             {"document_id": document_id, "status": "processing"},

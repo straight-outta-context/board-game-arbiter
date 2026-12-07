@@ -6,6 +6,7 @@ module "api" {
   vector_index_name  = aws_s3vectors_index.rules_chunks.index_name
   raw_bucket_name    = aws_s3_bucket.data_pipeline.bucket
   raw_prefix         = aws_s3_object.raw_prefix.key
+  state_machine_arn  = aws_sfn_state_machine.ingestion.arn
 }
 
 output "api_endpoint" {

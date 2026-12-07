@@ -54,3 +54,7 @@ variable "raw_prefix" {
   default     = "raw/"
 }
 
+variable "state_machine_arn" {
+  description = "Ingestion state machine started after each document upload."
+  type        = string
+}

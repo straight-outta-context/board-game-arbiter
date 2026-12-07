@@ -4,7 +4,13 @@ The data bucket is defined in infra/modules/app/data_ingestion.tf, alongside the
 
 The bucket holds originals and generated artifacts directly under `raw/`, `extracted/`, and `chunks/`. The API uploads each original to `raw/` and starts the processing workflow. The processor reads from `raw/` and writes extracted text and chunk JSONL to the other two prefixes.
 
-The platform engineer owns the processor Lambda and Step Functions resources, IAM roles and permissions, and deployment wiring. This contribution provides the bucket, processor handler, and package builder; `infra/modules/app/data_ingestion.tf` does not create compute or IAM resources. The processor Lambda and state machine still need to be added to the shared deployment.
+The processor Lambda, indexer Lambda, state machine and their IAM roles are in `infra/modules/app/data_pipeline.tf`. Each upload runs:
+
+    POST /v1/documents -> raw/<id>.pdf -> StartExecution on bga-<env>-ingestion
+      1. ProcessDocument (processor Lambda): raw/<id>.pdf -> extracted/<id>.jsonl, chunks/<id>.jsonl
+      2. IndexChunks (indexer Lambda): chunks/<id>.jsonl -> S3 Vectors index, via model/arbiter/index.py
+
+Each step retries Lambda service errors three times. Any other error ends the run in `IngestionFailed`, with the error and cause visible in the Step Functions console. The execution is named after the `document_id`.
 
 ## Connect the API to the processor
 
@@ -52,39 +58,50 @@ The processor requires `document_id`, `game_id`, `source_id`, `source_title`, an
 
 ### Indexing chunks
 
-Indexing is a separate step today. The processor/state-machine prototype only runs the processor Lambda; the shared Terraform in this branch does not yet define a state machine or an S3 event trigger for indexing. To make newly processed chunks searchable, run the existing indexer manually from the `model/` directory after processing:
+The `IndexChunks` step indexes each document automatically. `lambda_handlers/indexer_handler.py` calls the model's `arbiter.index.index_chunks` on that document's chunk file, the same code behind `python -m arbiter.index`. Re-indexing by hand still works from the `model/` folder:
 
     python -m pip install -r requirements.txt
     python -m arbiter.index s3://<bucket>/chunks/
 
-The indexing identity needs access to list and read objects under the data bucket's `chunks/` prefix, invoke the Titan Embed v2 model in Bedrock, and write vectors to the environment's S3 Vectors index. If indexing should happen automatically, the platform deployment must add an indexer task after the processor in Step Functions (or deploy an S3-triggered indexer) and provide those permissions. The API should not call the command directly from `StartExecution`; it starts the workflow, whose deployed states perform the processing and any automated indexing.
+### Unknown games (TODO: decide)
 
-The API currently defines a document-upload route, but this integration requires that handler to upload the raw file and start the state machine. The state machine ARN and bucket name should be passed to the API deployment as configuration/outputs; they should not be hard-coded in the handler. For browser uploads using presigned URLs, configure `data_bucket_cors_allowed_origins` with the deployed web app origin. Server-to-server uploads from the API do not need bucket CORS.
+The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`). The upload still lands in `raw/` and gets chunked, but the run fails at `IndexChunks`, so the document never becomes searchable.
 
-## Build the processor package
+The API doesn't accept a `game_id` yet. It builds one by slugifying `game_name` (see `_slug` in `api/gateway/src/handlers/documents.py`). That works for simple names like "Catan", but "Ticket to Ride: Europe" becomes `ticket-to-ride-europe` only by luck of the punctuation, and a slightly different spelling makes a new, unknown id.
 
-From the repository root:
+Options to discuss:
 
-    python -m pip install -r data_pipeline/requirements-lambda.txt
+- **Manual:** keep `games.json` as the list of supported games. Add a game there and redeploy before uploading its rules. The API could reject unknown games with a 400 up front, instead of failing later in the pipeline.
+- **API sends a `game_id`:** add an optional `game_id` field to the upload metadata, and check it, or the slugified `game_name`, against `games.json`.
+- **Automatic:** move the game list out of the code into something the pipeline can write to, such as a DynamoDB table or an S3 JSON file. A new game then gets registered on its first upload. This touches the model code (`config.GAMES`) and `GET /v1/games`, so it needs Boston and Cameron.
+
+The API also returns `202 processing` without a way to check status later. A status endpoint could read the execution named after the `document_id`.
+
+## Build the Lambda package
+
+Both pipeline Lambdas share one ZIP. Build it before `terraform plan` or `apply`. The deploy workflow does this automatically. From the repository root:
+
     python data_pipeline/build_lambda.py
 
-This creates data_pipeline/build/lambda_package.zip, which is ignored by Git.
+This installs `requirements-lambda.txt` for Python 3.12 on arm64, then adds `src/board_game_arbiter_ingest`, `lambda_handlers` and `model/arbiter`. It writes data_pipeline/build/lambda_package.zip, which Git ignores. Terraform stops with a message if the ZIP is missing. `terraform destroy` doesn't need it.
 
-## AWS permissions for the platform engineer
+## Run the tests
 
-Grant the API service role:
+No AWS access needed. From the repository root:
 
-- s3:PutObject on the environment bucket's raw/* prefix.
-- states:StartExecution on the data-ingestion state machine, if the API starts processing after upload.
+    pip install -r data_pipeline/requirements-dev.txt
+    python -m pytest data_pipeline/tests -v
 
-Grant the processor Lambda role:
+- `test_processor_handler.py`: the processor on a generated PDF, with S3 faked, plus input checks.
+- `test_indexer_handler.py`: the indexer reads only its own chunk file, plus input checks and unknown games.
+- `test_ingest_core.py`: metadata checks, text normalizing and chunking.
+- `test_pipeline_contract.py`: the handoffs between steps (API to processor to state machine to indexer), including a run through Boston's real indexer with Bedrock and S3 Vectors faked.
 
-- s3:GetObject on raw/*.
-- s3:PutObject on extracted/* and chunks/*.
-- CloudWatch Logs permissions, such as AWSLambdaBasicExecutionRole.
+## AWS permissions
 
-Grant the Step Functions execution role:
+All of these are defined in Terraform:
 
-- lambda:InvokeFunction on the processor Lambda.
-
-The bucket Terraform does not create the API, processor Lambda, state machine, IAM roles, vector index, or deployment workflows.
+- **API role:** `s3:PutObject` on `raw/*` and `states:StartExecution` on the state machine.
+- **Processor role:** `s3:GetObject` on `raw/*`, `s3:PutObject` on `extracted/*` and `chunks/*`, and CloudWatch Logs.
+- **Indexer role:** list and read `chunks/*`, `bedrock:InvokeModel` on Titan Embed v2, `s3vectors:PutVectors` on the rules index, and CloudWatch Logs.
+- **State machine role:** `lambda:InvokeFunction` on the two pipeline Lambdas, plus CloudWatch log delivery.

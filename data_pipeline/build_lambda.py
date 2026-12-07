@@ -1,4 +1,9 @@
-"""Build the Python package ZIP consumed by infra/modules/app/data_ingestion.tf."""
+"""Build the ZIP used by the processor and indexer Lambdas in infra/modules/app/data_pipeline.tf.
+
+Run it before terraform plan or apply (the deploy workflow does this):
+
+    python data_pipeline/build_lambda.py
+"""
 
 from pathlib import Path
 import shutil
@@ -28,6 +33,14 @@ def main() -> None:
             "--disable-pip-version-check",
             "--target",
             str(PACKAGE_DIR),
+            # Install wheels for the Lambda runtime (Python 3.12 on arm64), not this machine.
+            "--platform",
+            "manylinux2014_aarch64",
+            "--implementation",
+            "cp",
+            "--python-version",
+            "3.12",
+            "--only-binary=:all:",
             "-r",
             str(PIPELINE_DIR / "requirements-lambda.txt"),
         ],
@@ -42,6 +55,12 @@ def main() -> None:
     shutil.copytree(
         PIPELINE_DIR / "lambda_handlers",
         PACKAGE_DIR / "lambda_handlers",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    shutil.copytree(
+        ROOT / "model" / "arbiter",
+        PACKAGE_DIR / "arbiter",
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
