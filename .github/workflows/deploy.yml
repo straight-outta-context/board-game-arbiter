@@ -64,6 +64,32 @@ jobs:
             -backend-config="use_lockfile=true"
           terraform apply -input=false -auto-approve
 
+      - uses: actions/setup-python@v6
+        if: env.ENVIRONMENT == 'dev'
+        with:
+          python-version: "3.12"
+
+      # Seed only the isolated evaluation index. The application continues to
+      # query rules-chunks, and prod never receives evaluation fixtures.
+      - name: Index the dev evaluation corpus
+        if: env.ENVIRONMENT == 'dev'
+        run: |
+          TF="terraform -chdir=infra/environments/$ENVIRONMENT"
+          export AWS_REGION="${{ vars.AWS_REGION }}"
+          export ARBITER_VECTOR_BUCKET="$($TF output -raw vector_bucket_name)"
+          export ARBITER_VECTOR_INDEX="$($TF output -raw evaluation_vector_index_name)"
+          export PYTHONPATH="model"
+
+          python -m pip install -r model/requirements.txt
+          python -m arbiter.index evaluation/sample_chunks.jsonl
+
+          EVAL_ENDPOINT="$($TF output -raw evaluation_api_endpoint)"
+          {
+            echo "## Dev evaluation API"
+            echo
+            echo "\`$EVAL_ENDPOINT\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/setup-node@v7
         if: hashFiles('frontend/package.json') != ''
         with:

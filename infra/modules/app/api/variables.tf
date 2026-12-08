@@ -54,6 +54,12 @@ variable "raw_prefix" {
   default     = "raw/"
 }
 
+variable "chat_only" {
+  description = "Create only the chat function and route, for an isolated evaluation API."
+  type        = bool
+  default     = false
+}
+
 variable "state_machine_arn" {
   description = "Ingestion state machine started after each document upload."
   type        = string

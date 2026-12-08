@@ -13,3 +13,20 @@ output "data_bucket_name" {
 output "ingestion_state_machine_arn" {
   value = module.app.ingestion_state_machine_arn
 }
+
+
+output "vector_bucket_name" {
+  value = module.app.vector_bucket_name
+}
+
+output "vector_index_name" {
+  value = module.app.vector_index_name
+}
+
+output "evaluation_vector_index_name" {
+  value = module.app.evaluation_vector_index_name
+}
+
+output "evaluation_api_endpoint" {
+  value = module.app.evaluation_api_endpoint
+}

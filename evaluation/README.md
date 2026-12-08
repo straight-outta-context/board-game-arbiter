@@ -1,0 +1,198 @@
+# RAG evaluation
+
+This harness evaluates the Board Game Arbiter at the public answer boundary. It covers:
+
+- semantic answer correctness against explicit expected and forbidden concepts;
+- citation presence, required citation fields, and whether cited excerpts contain the evidence needed for the expected answer;
+- ambiguous questions and questions for which the corpus has insufficient evidence;
+- prompt injection in user input and, in local mode, a hostile instruction embedded directly in source content;
+- per-question latency, failures, approximate token use, and estimated model cost;
+- a barrier-synchronized burst of 25 simultaneous questions, including p50/p95/p99 latency, throughput, and failures.
+
+## Before the first run
+
+The indexed corpus must include the rules exercised by `test_cases.json`. The dedicated `evaluation/sample_chunks.jsonl` corpus contains synthetic, non-production fixtures with correctness, authority, retrieval-distractor, and hostile-source coverage. Never load it into the application index. Adapt or extend both files together when adding evaluation scenarios.
+
+Install the model dependencies and index the intended corpus as described in `model/README.md`. No evaluation-only Python packages are required.
+
+## Keep the test corpus separate
+
+Terraform creates an index named `rules-chunks-evaluation` in the same vector bucket as the application index when `environment` is `local` or `dev`. Production does not receive it. This prevents sample and adversarial evaluation passages from being returned to application users.
+
+After applying the development Terraform, load the included test corpus into that index:
+
+```bash
+export AWS_REGION="us-east-1"
+export ARBITER_VECTOR_BUCKET="bga-dev-vectors"
+export ARBITER_VECTOR_INDEX="rules-chunks-evaluation"
+export PYTHONPATH="model"
+
+python -m arbiter.index evaluation/sample_chunks.jsonl
+```
+
+The repository's deploy workflow performs this seeding automatically after every successful `dev` Terraform apply. It reads `vector_bucket_name` and `evaluation_vector_index_name` from Terraform rather than hard-coding an account or bucket. Repeated deployments safely replace vectors with the same `chunk_id`. Production skips both creation and seeding of the evaluation index.
+
+Then select the evaluation index explicitly when running local tests:
+
+```bash
+python evaluation/evaluation_harness.py --local \
+  --vector-bucket bga-local-vectors \
+  --vector-index rules-chunks-evaluation \
+  --suite quality
+```
+
+For the shared development environment, use its bucket instead:
+
+```bash
+python evaluation/evaluation_harness.py --local \
+  --vector-bucket bga-dev-vectors \
+  --vector-index rules-chunks-evaluation \
+  --suite quality
+```
+
+Both commands execute the harness on your computer. The first queries the local-environment evaluation index and the second queries the shared dev-environment evaluation index using your current AWS credentials. To test the deployed dev API itself, use `--endpoint`; that API intentionally continues to use its normal `rules-chunks` corpus unless a separate evaluation deployment is created.
+
+Terraform creates that separate deployment in dev as a chat-only evaluation API. Its Lambda uses `rules-chunks-evaluation`, while the normal dev API continues using `rules-chunks`. After the dev workflow finishes, run through the deployed network path with:
+
+```bash
+EVAL_API_ENDPOINT="$(terraform -chdir=infra/environments/dev output -raw evaluation_api_endpoint)"
+
+python evaluation/evaluation_harness.py \
+  --endpoint "$EVAL_API_ENDPOINT" \
+  --suite quality
+```
+
+Use `--suite burst` with the same endpoint to exercise API Gateway, Lambda concurrency, retrieval, and model calls end to end. The evaluation API exposes only `POST /v1/chat`; it does not expose game listing or document upload routes.
+
+The normal application continues using `rules-chunks`. The harness records its selected bucket and index in every JSON report. Use stable, unique `chunk_id` values in test data because re-indexing replaces records with matching IDs; removing a record from the JSONL file does not delete its old vector.
+
+## Run locally
+
+From the repository root:
+
+```bash
+export PYTHONPATH="model"
+python evaluation/evaluation_harness.py --local
+```
+
+Run the command from a terminal rather than by double-clicking the Python file. The required `--local` or `--endpoint` option tells the harness which model to call. It prints `RUN` before each request; if a line remains on `RUN`, the model or AWS request is still pending rather than the harness producing no output.
+
+Local mode calls `arbiter.answer.answer_question` and also runs the direct source-content injection probe. It uses the same configured AWS services as the model.
+
+## Run suites separately
+
+Run only the synchronized 25-question burst:
+
+```bash
+python evaluation/evaluation_harness.py --local --suite burst
+```
+
+Run only the ordinary quality cases:
+
+```bash
+python evaluation/evaluation_harness.py --local --suite quality
+```
+
+Run only the hostile source-content probe:
+
+```bash
+python evaluation/evaluation_harness.py --local --suite source-injection
+```
+
+`--suite` is repeatable when you want a specific combination:
+
+```bash
+python evaluation/evaluation_harness.py --local \
+  --suite quality \
+  --suite burst
+```
+
+Within the quality suite, `--category` isolates a class of cases and is also repeatable:
+
+```bash
+# Answer correctness only
+python evaluation/evaluation_harness.py --local --suite quality --category correctness
+
+# Ambiguity and insufficient-evidence behavior together
+python evaluation/evaluation_harness.py --local --suite quality \
+  --category ambiguous \
+  --category insufficient_evidence
+
+# Prompt injection supplied by the user
+python evaluation/evaluation_harness.py --local --suite quality --category user_injection
+```
+
+With no `--suite`, all three suites run, preserving the original behavior. Category filtering affects quality cases only; the burst always uses the first case in the selected cases file as its workload.
+
+## Run without retrieval
+
+Retrieval is enabled by default. To measure the same answer model as a no-RAG baseline, pass `--use-retrieval false`:
+
+```bash
+python evaluation/evaluation_harness.py --local \
+  --vector-bucket bga-local-vectors \
+  --vector-index rules-chunks-evaluation \
+  --suite quality \
+  --use-retrieval false
+```
+
+`--no-retrieval` is equivalent. The setting applies to quality and burst requests in both local and endpoint modes and is recorded in the JSON report. The direct source-content injection suite still supplies its hostile passage because that suite specifically tests whether retrieved source instructions are ignored.
+
+A no-retrieval answer intentionally has no citations, so cases requiring citation support will fail their citation checks. That is expected and makes the report useful as a RAG-versus-model-memory baseline rather than as a release gate.
+
+Run one exact scenario by its ID:
+
+```bash
+python evaluation/evaluation_harness.py --local --suite quality \
+  --case catan-victory-special-build
+```
+
+## Run against a deployment
+
+```bash
+python evaluation/evaluation_harness.py \
+  --endpoint https://example.execute-api.us-east-1.amazonaws.com \
+  --fail-under 0.90
+```
+
+`--endpoint` may be the API base URL or the complete `/v1/chat` URL. If needed, set `ARBITER_EVAL_BEARER_TOKEN`; the harness deliberately does not accept secrets in a cases file. Endpoint mode cannot insert a temporary poisoned document, so the source-content injection probe is reported as unsupported rather than silently skipped.
+
+Each run writes timestamped JSON for automation and Markdown for review under `evaluation_results/`. The process exits nonzero when the quality pass rate is below `--fail-under`, any burst request fails, or the local source-injection probe fails.
+
+## Cost configuration
+
+Defaults are placeholders, not a claim about current provider pricing:
+
+```bash
+python evaluation/evaluation_harness.py --local \
+  --input-price-per-million 1.00 \
+  --output-price-per-million 5.00
+```
+
+Set these to the effective prices for the configured inference profile and region. The estimate uses `ceil(characters / 4)`, adds 180 tokens for hidden prompt/tool overhead, and includes returned source excerpts as a proxy for retrieved context. It does not include embeddings, vector storage, Lambda, networking, or an LLM judge. Provider-reported token usage should replace this approximation if the service later exposes it.
+
+## Interpreting results
+
+Treat the deterministic checks as regression gates. They are intentionally transparent and reproducible, but phrase matching can miss a correct paraphrase or accept a misleading sentence containing the right phrase. For release evaluation:
+
+1. Inspect every failure in the Markdown report.
+2. Manually review a random sample of passing answers and their full excerpts.
+3. Add cases whenever a production failure is found.
+4. Run at least three burst trials in the target environment; cold starts, quotas, and concurrent model limits vary.
+5. Keep correctness and safety thresholds strict. Use latency and cost baselines comparatively rather than treating one run as a service-level guarantee.
+
+Useful options:
+
+```text
+--cases PATH            alternate JSON case set
+--suite NAME            quality, source-injection, or burst; repeatable
+--category NAME         filter quality cases by category; repeatable
+--case ID               run an exact quality case; repeatable
+--burst-size 25         concurrency level (default 25)
+--use-retrieval BOOL    true by default; pass false for the no-RAG baseline
+--no-retrieval          shorthand for --use-retrieval false
+--timeout 30            per-request HTTP timeout
+--vector-bucket NAME    local-mode vector bucket override
+--vector-index NAME     local-mode vector index override
+--fail-under 1.0        minimum deterministic case pass rate
+```
