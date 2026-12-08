@@ -13,6 +13,12 @@ from shared.validation import validate_metadata
 
 logger = logging.getLogger(__name__)
 
+SUPPORTED_DOCUMENT_TYPES = {
+    "application/pdf": (".pdf",),
+    "text/plain": (".txt",),
+    "text/html": (".html", ".htm"),
+}
+
 
 def _aws_client(service_name: str) -> Any:
     import boto3
@@ -23,14 +29,14 @@ def _aws_client(service_name: str) -> Any:
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     req_id = request_id(context)
     try:
-        metadata, filename, pdf = parse_upload(event)
+        metadata, filename, content_type, document = parse_upload(event)
         metadata = validate_metadata(metadata)
-        validate_pdf(filename, pdf)
+        extension = validate_document(filename, content_type, document)
         document_id = f"doc_{uuid.uuid4().hex}"
         bucket = os.environ["BGA_RAW_BUCKET"]
         state_machine_arn = os.environ["BGA_STATE_MACHINE_ARN"]
         raw_prefix = os.environ.get("BGA_RAW_PREFIX", "raw/").strip("/")
-        raw_key = f"{raw_prefix}/{document_id}.pdf"
+        raw_key = f"{raw_prefix}/{document_id}{extension}"
 
         # TODO: the indexer rejects any game_id not in model/arbiter/games.json, and
         # this slug only matches it for simple names. See "Unknown games" in
@@ -43,8 +49,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         _aws_client("s3").put_object(
             Bucket=bucket,
             Key=raw_key,
-            Body=pdf,
-            ContentType="application/pdf",
+            Body=document,
+            ContentType=content_type,
         )
         _aws_client("stepfunctions").start_execution(
             stateMachineArn=state_machine_arn,
@@ -81,7 +87,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         )
 
 
-def parse_upload(event: dict[str, Any]) -> tuple[Any, str, bytes]:
+def parse_upload(event: dict[str, Any]) -> tuple[Any, str, str, bytes]:
     content_type = header(event, "content-type") or ""
     if not content_type.lower().startswith("multipart/form-data;"):
         raise ApiError(
@@ -117,17 +123,34 @@ def parse_upload(event: dict[str, Any]) -> tuple[Any, str, bytes]:
     except (UnicodeDecodeError, json.JSONDecodeError, TypeError) as exc:
         raise ApiError(400, "INVALID_REQUEST", "The metadata part is not valid JSON.") from exc
     file_part = parts["file"]
-    if file_part.get_content_type() != "application/pdf":
-        raise ApiError(415, "INVALID_REQUEST", "The file part must use application/pdf.")
+    file_content_type = file_part.get_content_type().lower()
+    if file_content_type not in SUPPORTED_DOCUMENT_TYPES:
+        supported = ", ".join(SUPPORTED_DOCUMENT_TYPES)
+        raise ApiError(
+            415,
+            "INVALID_REQUEST",
+            f"The file part must use one of: {supported}.",
+        )
     filename = file_part.get_filename() or ""
-    return metadata, filename, file_part.get_payload(decode=True) or b""
+    return metadata, filename, file_content_type, file_part.get_payload(decode=True) or b""
 
 
-def validate_pdf(filename: str, value: bytes) -> None:
-    if not filename.lower().endswith(".pdf"):
-        raise ApiError(400, "INVALID_REQUEST", "The uploaded filename must end in .pdf.")
-    if not value.startswith(b"%PDF-"):
+def validate_document(filename: str, content_type: str, value: bytes) -> str:
+    filename_lower = filename.lower()
+    extensions = SUPPORTED_DOCUMENT_TYPES[content_type]
+    extension = next((item for item in extensions if filename_lower.endswith(item)), None)
+    if extension is None:
+        expected = " or ".join(extensions)
+        raise ApiError(
+            400,
+            "INVALID_REQUEST",
+            f"The uploaded filename must end in {expected} for {content_type}.",
+        )
+    if not value:
+        raise ApiError(400, "INVALID_REQUEST", "The uploaded file must not be empty.")
+    if content_type == "application/pdf" and not value.startswith(b"%PDF-"):
         raise ApiError(400, "INVALID_REQUEST", "The uploaded file is not a valid PDF.")
+    return extension
 
 
 def _slug(value: str) -> str:

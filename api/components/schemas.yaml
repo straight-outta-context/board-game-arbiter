@@ -87,7 +87,7 @@ UploadDocumentRequest:
     file:
       type: string
       format: binary
-      description: PDF document to ingest.
+      description: PDF, plain-text, or HTML document to ingest.
 
 DocumentMetadata:
   type: object

@@ -1,6 +1,6 @@
 post:
   operationId: uploadDocument
-  summary: Upload a PDF document and start ingestion
+  summary: Upload a PDF, plain-text, or HTML document and start ingestion
   tags: [Documents]
   requestBody:
     required: true
@@ -12,10 +12,10 @@ post:
           metadata:
             contentType: application/json
           file:
-            contentType: application/pdf
+            contentType: application/pdf, text/plain, text/html
   responses:
     "202":
-      description: The PDF was accepted and ingestion was started.
+      description: The document was accepted and ingestion was started.
       content:
         application/json:
           schema:

@@ -2,6 +2,8 @@ import base64
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from app import lambda_handler as gateway_handler
 from handlers.chat import lambda_handler as chat_handler
 from handlers.documents import lambda_handler as documents_handler
@@ -15,7 +17,12 @@ def decoded(result):
     return json.loads(result["body"])
 
 
-def multipart(metadata, file_value=b"%PDF-1.7\ncontent", filename="rules.pdf"):
+def multipart(
+    metadata,
+    file_value=b"%PDF-1.7\ncontent",
+    filename="rules.pdf",
+    file_content_type="application/pdf",
+):
     boundary = "test-boundary"
     body = (
         f"--{boundary}\r\n"
@@ -24,7 +31,7 @@ def multipart(metadata, file_value=b"%PDF-1.7\ncontent", filename="rules.pdf"):
         f"{json.dumps(metadata)}\r\n"
         f"--{boundary}\r\n"
         f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-        "Content-Type: application/pdf\r\n\r\n"
+        f"Content-Type: {file_content_type}\r\n\r\n"
     ).encode() + file_value + f"\r\n--{boundary}--\r\n".encode()
     return {
         "headers": {"content-type": f"multipart/form-data; boundary={boundary}"},
@@ -165,6 +172,51 @@ def test_document_accepts_valid_metadata_and_pdf(monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    "filename,content_type,file_value,extension",
+    [
+        ("rules.txt", "text/plain", b"Players take turns.", ".txt"),
+        ("rules.html", "text/html", b"<html><body><p>Players take turns.</p></body></html>", ".html"),
+        ("rules.htm", "text/html", b"<p>Players take turns.</p>", ".htm"),
+    ],
+)
+def test_document_accepts_text_and_html(
+    monkeypatch, filename, content_type, file_value, extension
+):
+    calls = {}
+
+    class Client:
+        def __init__(self, service):
+            self.service = service
+
+        def put_object(self, **kwargs):
+            calls["put_object"] = kwargs
+
+        def start_execution(self, **kwargs):
+            calls["start_execution"] = kwargs
+
+    monkeypatch.setenv("BGA_RAW_BUCKET", "test-bucket")
+    monkeypatch.setenv("BGA_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:123:stateMachine:test")
+    monkeypatch.setattr("handlers.documents._aws_client", Client)
+
+    result = documents_handler(
+        multipart(
+            {"game_name": "Catan", "authority": "official", "source_title": "Rules"},
+            file_value=file_value,
+            filename=filename,
+            file_content_type=content_type,
+        ),
+        CONTEXT,
+    )
+
+    assert result["statusCode"] == 202
+    document_id = decoded(result)["document_id"]
+    assert calls["put_object"]["Key"] == f"raw/{document_id}{extension}"
+    assert calls["put_object"]["ContentType"] == content_type
+    execution_input = json.loads(calls["start_execution"]["input"])
+    assert execution_input["raw_key"] == f"raw/{document_id}{extension}"
+
+
 def test_document_exposes_unhandled_error_details_only_when_enabled(monkeypatch):
     monkeypatch.setenv("ARBITER_EXPOSE_ERRORS", "true")
     monkeypatch.setattr(
@@ -204,6 +256,28 @@ def test_document_rejects_non_pdf_content():
     event = multipart(
         {"game_name": "Catan", "authority": "official", "source_title": "Rules"},
         file_value=b"not a pdf",
+    )
+    result = documents_handler(event, CONTEXT)
+    assert result["statusCode"] == 400
+
+
+def test_document_rejects_unsupported_file_type():
+    event = multipart(
+        {"game_name": "Catan", "authority": "official", "source_title": "Rules"},
+        file_value=b"name,value\nplayers,4",
+        filename="rules.csv",
+        file_content_type="text/csv",
+    )
+    result = documents_handler(event, CONTEXT)
+    assert result["statusCode"] == 415
+
+
+def test_document_rejects_mismatched_extension_and_content_type():
+    event = multipart(
+        {"game_name": "Catan", "authority": "official", "source_title": "Rules"},
+        file_value=b"Players take turns.",
+        filename="rules.html",
+        file_content_type="text/plain",
     )
     result = documents_handler(event, CONTEXT)
     assert result["statusCode"] == 400
