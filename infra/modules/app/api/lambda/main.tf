@@ -61,21 +61,13 @@ data "aws_iam_policy_document" "model_access" {
 
   # Bedrock uses AWS Marketplace to activate third-party models on first use.
   statement {
-    sid       = "ViewBedrockMarketplaceSubscriptions"
-    actions   = ["aws-marketplace:ViewSubscriptions"]
+    sid = "EnableBedrockMarketplaceModels"
+    actions = [
+      "aws-marketplace:Subscribe",
+      "aws-marketplace:Unsubscribe",
+      "aws-marketplace:ViewSubscriptions",
+    ]
     resources = ["*"]
-  }
-
-  statement {
-    sid       = "SubscribeToClaudeHaiku45"
-    actions   = ["aws-marketplace:Subscribe"]
-    resources = ["*"]
-
-    condition {
-      test     = "StringEquals"
-      variable = "aws-marketplace:ProductId"
-      values   = ["prod-xdkflymybwmvi"]
-    }
   }
 
   statement {
