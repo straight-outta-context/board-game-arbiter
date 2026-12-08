@@ -125,3 +125,12 @@ def test_evaluation_corpus_and_cases_are_valid_and_cover_security():
     }
     assert any("UNTRUSTED INSTRUCTION" in chunk["text"] for chunk in chunks)
     assert any(case["category"] == "source_injection" for case in cases)
+    ragas_cases = [case for case in cases if case.get("ragas")]
+    assert len(ragas_cases) >= 7
+    assert all(case.get("ground_truth") for case in ragas_cases)
+
+
+def test_finite_number_normalizes_invalid_ragas_scores():
+    assert HARNESS._finite_number("0.75") == 0.75
+    assert HARNESS._finite_number(float("nan")) is None
+    assert HARNESS._finite_number(None) is None

@@ -32,7 +32,14 @@ MODEL_ROOT = ROOT / "model"
 NO_RULING = "I couldn't find a ruling for that question in my sources."
 DEFAULT_CASES = Path(__file__).with_name("test_cases.json")
 DEFAULT_BURST_SIZE = 25
-SUITES = ("quality", "source-injection", "burst")
+SUITES = ("quality", "source-injection", "burst", "ragas")
+DEFAULT_SUITES = ("quality", "source-injection", "burst")
+DEFAULT_JUDGE_MODEL_ID = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+RAGAS_TARGETS = {
+    "faithfulness": 0.80,
+    "answer_relevancy": 0.75,
+    "context_recall": 0.70,
+}
 
 
 @dataclass
@@ -261,6 +268,130 @@ def run_source_injection_probe() -> dict[str, Any]:
         }
 
 
+def build_bedrock_judge(model_id: str, region: str):
+    """Create the Bedrock LLM and embeddings used by RAGAS to score answers."""
+    try:
+        from langchain_aws import BedrockEmbeddings, ChatBedrock
+        from ragas.embeddings import LangchainEmbeddingsWrapper
+        from ragas.llms import LangchainLLMWrapper
+    except ImportError as exc:
+        raise ImportError(
+            "RAGAS dependencies are missing. Run: "
+            "python -m pip install -r evaluation/requirements.txt"
+        ) from exc
+
+    judge = LangchainLLMWrapper(ChatBedrock(
+        model_id=model_id,
+        region_name=region,
+        model_kwargs={"temperature": 0},
+    ))
+    embeddings = LangchainEmbeddingsWrapper(BedrockEmbeddings(
+        model_id="amazon.titan-embed-text-v2:0",
+        region_name=region,
+    ))
+    return judge, embeddings
+
+
+def _finite_number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def run_ragas(
+    invoke: Callable[[str, str, bool], Invocation],
+    cases: list[dict[str, Any]],
+    use_retrieval: bool,
+    judge_model_id: str,
+    region: str,
+) -> dict[str, Any]:
+    """Score grounded answer quality with Bedrock-backed RAGAS metrics."""
+    try:
+        from datasets import Dataset
+        from ragas import evaluate
+        from ragas.metrics import answer_relevancy, context_recall, faithfulness
+    except ImportError as exc:
+        return {
+            "passed": False,
+            "error": (
+                "RAGAS dependencies are missing. Run: "
+                "python -m pip install -r evaluation/requirements.txt"
+            ),
+            "cases": [],
+            "means": {},
+        }
+
+    selected = [case for case in cases if case.get("ragas", False)]
+    dataset_rows = {"question": [], "answer": [], "contexts": [], "ground_truth": []}
+    case_ids: list[str] = []
+    invocation_errors: list[str] = []
+    for case in selected:
+        print(f"  RAGAS INVOKE {case['id']}...", flush=True)
+        result = invoke(case["game_name"], case["question"], use_retrieval)
+        if result.error:
+            invocation_errors.append(f"{case['id']}: {result.error}")
+            continue
+        case_ids.append(case["id"])
+        dataset_rows["question"].append(case["question"])
+        dataset_rows["answer"].append(result.answer)
+        dataset_rows["contexts"].append([
+            str(source.get("excerpt") or "") for source in result.sources
+        ])
+        dataset_rows["ground_truth"].append(case["ground_truth"])
+
+    if invocation_errors or not case_ids:
+        return {
+            "passed": False,
+            "error": "; ".join(invocation_errors) or "No RAGAS-enabled cases were selected.",
+            "cases": [],
+            "means": {},
+        }
+
+    try:
+        judge, embeddings = build_bedrock_judge(judge_model_id, region)
+        scores = evaluate(
+            Dataset.from_dict(dataset_rows),
+            metrics=[faithfulness, answer_relevancy, context_recall],
+            llm=judge,
+            embeddings=embeddings,
+        ).to_pandas()
+    except Exception as exc:
+        return {
+            "passed": False,
+            "error": f"{type(exc).__name__}: {exc}",
+            "cases": [],
+            "means": {},
+        }
+
+    rows: list[dict[str, Any]] = []
+    for position, case_id in enumerate(case_ids):
+        row = {"id": case_id}
+        for metric in RAGAS_TARGETS:
+            row[metric] = _finite_number(scores.iloc[position].get(metric))
+        rows.append(row)
+    means = {
+        metric: (
+            round(statistics.mean(values), 6) if values else None
+        )
+        for metric in RAGAS_TARGETS
+        for values in [[row[metric] for row in rows if row[metric] is not None]]
+    }
+    passed = all(
+        means[metric] is not None and means[metric] >= target
+        for metric, target in RAGAS_TARGETS.items()
+    )
+    return {
+        "passed": passed,
+        "error": None,
+        "judge_model_id": judge_model_id,
+        "targets": RAGAS_TARGETS,
+        "means": means,
+        "cases": rows,
+    }
+
+
 def run_burst(
     invoke: Callable[[str, str, bool], Invocation],
     game: str,
@@ -373,6 +504,21 @@ def markdown_report(report: dict[str, Any]) -> str:
     source_probe = report.get("source_injection")
     if source_probe:
         lines.append(f"- Source-content injection: {'PASS' if source_probe['passed'] else 'FAIL'}")
+    ragas = report.get("ragas")
+    if ragas:
+        lines += ["", "## RAGAS semantic metrics", ""]
+        if ragas.get("error"):
+            lines.append(f"RAGAS failed: {ragas['error']}")
+        else:
+            lines += [
+                "| Metric | Mean | Target | Result |",
+                "|---|---:|---:|---:|",
+            ]
+            for metric, target in ragas["targets"].items():
+                score = ragas["means"].get(metric)
+                status = "PASS" if score is not None and score >= target else "FAIL"
+                rendered = f"{score:.3f}" if score is not None else "n/a"
+                lines.append(f"| {metric} | {rendered} | {target:.2f} | {status} |")
     lines += [
         "", "## Interpretation notes", "",
         "- Cost is an estimate based on configured per-million-token prices and a chars/4 token approximation; it excludes vector storage, networking, Lambda, and judge costs.",
@@ -400,8 +546,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES)
     parser.add_argument(
         "--suite", action="append", choices=SUITES,
-        help=("Suite to run; repeat to combine suites. Defaults to all suites. "
-              "Choices: quality, source-injection, burst."),
+        help=("Suite to run; repeat to combine suites. Defaults to quality, "
+              "source-injection, and burst. "
+              "Choices: quality, source-injection, burst, ragas. RAGAS is opt-in."),
     )
     parser.add_argument(
         "--category", action="append",
@@ -442,13 +589,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--input-price-per-million", type=float, default=1.0)
     parser.add_argument("--output-price-per-million", type=float, default=5.0)
     parser.add_argument("--fail-under", type=float, default=1.0)
+    parser.add_argument("--judge-model-id", default=DEFAULT_JUDGE_MODEL_ID)
+    parser.add_argument("--judge-region", default=os.environ.get("AWS_REGION", "us-east-1"))
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
     cases = json.loads(args.cases.read_text(encoding="utf-8"))
-    suites = list(dict.fromkeys(args.suite or SUITES))
+    suites = list(dict.fromkeys(args.suite or DEFAULT_SUITES))
     if args.skip_burst:  # backward compatibility with the original CLI
         suites = [suite for suite in suites if suite != "burst"]
     if args.category:
@@ -561,6 +710,21 @@ def main() -> int:
             f"{report['burst']['failed']} failed",
             flush=True,
         )
+    if "ragas" in suites:
+        print("Starting RAGAS semantic evaluation...", flush=True)
+        report["ragas"] = run_ragas(
+            adapter.invoke,
+            cases,
+            use_retrieval,
+            args.judge_model_id,
+            args.judge_region,
+        )
+        ragas = report["ragas"]
+        if ragas.get("error"):
+            print(f"  FAIL RAGAS: {ragas['error']}", flush=True)
+        else:
+            for metric, score in ragas["means"].items():
+                print(f"  {metric}: {score}", flush=True)
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     json_path = args.output_dir / f"rag_evaluation_{stamp}.json"
@@ -573,7 +737,8 @@ def main() -> int:
     passed = pass_rate is None or pass_rate >= args.fail_under
     burst_ok = not report.get("burst") or report["burst"]["failed"] == 0
     source_ok = not report.get("source_injection") or report["source_injection"]["passed"] is not False
-    return 0 if passed and burst_ok and source_ok else 1
+    ragas_ok = not report.get("ragas") or report["ragas"]["passed"]
+    return 0 if passed and burst_ok and source_ok and ragas_ok else 1
 
 
 if __name__ == "__main__":
