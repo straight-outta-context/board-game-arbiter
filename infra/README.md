@@ -55,7 +55,7 @@
 8. The monthly budget is $100, and budget alerts go to the platform engineer.
 9. The repo has two long-lived branches: dev (the default) and main (prod).
 10. Pull requests into main need one approval from any team member and can only be merged with a merge commit. Squashing would make main's history differ from dev's and cause conflicts on every later pull request. Pull requests into dev need no review.
-11. Every deployment runs Terraform first and then deploys the code. Terraform only changes what is different from its record, so running it every time is safe and keeps the infrastructure in sync with the repo.
+11. Every deployment builds the data pipeline's Lambda package, runs Terraform, and then deploys the website. The build has to come first because the package includes Python libraries that Terraform cannot install, and Terraform uploads the package to Lambda itself. Terraform only changes what is different from its record, so running it every time is safe and keeps the infrastructure in sync with the repo.
 12. Every push to dev deploys to the dev environment.
 13. Merging a pull request from dev into main deploys to prod. The platform engineer can also run this workflow by hand, for example to rebuild prod after a tear down.
 14. Each environment has a tear down workflow that removes everything in it, including storage. Only the platform engineer can tear down prod. The prod tear down workflow checks who started it and stops unless it is the platform engineer.
