@@ -54,3 +54,9 @@ variable "raw_prefix" {
   default     = "raw/"
 }
 
+variable "chat_only" {
+  description = "Create only the chat function and route, for an isolated evaluation API."
+  type        = bool
+  default     = false
+}
+
