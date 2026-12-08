@@ -22,4 +22,3 @@ python -m pytest
 
 The contract tests load `../components/schemas.yaml` and validate handler request and
 response payloads against the OpenAPI schemas, so type drift fails the test suite.
-
