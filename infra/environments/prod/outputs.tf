@@ -5,3 +5,11 @@ output "account_id" {
 output "api_endpoint" {
   value = module.app.api_endpoint
 }
+
+output "data_bucket_name" {
+  value = module.app.data_bucket_name
+}
+
+output "ingestion_state_machine_arn" {
+  value = module.app.ingestion_state_machine_arn
+}

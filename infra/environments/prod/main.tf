@@ -5,5 +5,7 @@ data "aws_caller_identity" "current" {}
 module "app" {
   source = "../../modules/app"
 
-  environment = local.environment
+  environment                      = local.environment
+  data_bucket_name                 = var.data_bucket_name
+  data_bucket_cors_allowed_origins = var.data_bucket_cors_allowed_origins
 }

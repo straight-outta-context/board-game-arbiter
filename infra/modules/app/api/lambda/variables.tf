@@ -57,3 +57,17 @@ variable "expose_errors" {
   default     = false
 }
 
+variable "raw_bucket_name" {
+  description = "S3 bucket where uploaded source PDFs are stored."
+  type        = string
+}
+
+variable "raw_prefix" {
+  description = "Key prefix used for uploaded source PDFs."
+  type        = string
+}
+
+variable "state_machine_arn" {
+  description = "Ingestion state machine started after each document upload."
+  type        = string
+}

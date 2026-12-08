@@ -23,6 +23,9 @@ module "lambda" {
   log_retention_days = var.log_retention_days
   vector_bucket_name = var.vector_bucket_name
   vector_index_name  = var.vector_index_name
+  raw_bucket_name    = var.raw_bucket_name
+  raw_prefix         = var.raw_prefix
+  state_machine_arn  = var.state_machine_arn
   expose_errors      = var.environment != "prod"
 }
 
@@ -34,4 +37,3 @@ module "gateway" {
   cors_allow_origins = var.cors_allow_origins
   log_retention_days = var.log_retention_days
 }
-

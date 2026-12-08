@@ -21,10 +21,14 @@ async function apiRequest(baseUrl, path, options = {}) {
   try {
     data = rawBody ? JSON.parse(rawBody) : {};
   } catch {
-    // Keep the raw response available when an upstream service does not return JSON.
+    // Preserve non-JSON error bodies for display below.
   }
   if (!response.ok) {
-    throw new EndpointError(response.status, data, rawBody);
+    const error = new Error(data?.error?.message || rawBody || `Request failed (${response.status})`);
+    error.status = response.status;
+    error.payload = data;
+    error.rawBody = rawBody;
+    throw error;
   }
   return data;
 }

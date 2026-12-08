@@ -18,7 +18,7 @@ Run it from the `model/` folder:
 
 ```
 pip install -r requirements.txt
-python -m arbiter.index s3://<your-bucket>/data/chunks/
+python -m arbiter.index s3://<your-bucket>/chunks/
 ```
 
 It prints `Indexed N chunks into <bucket>/<index>` when it finishes.

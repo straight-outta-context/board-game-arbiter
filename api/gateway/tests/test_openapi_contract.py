@@ -83,7 +83,17 @@ def test_games_response_matches_openapi_types():
     assert_matches("GamesResponse", body(result))
 
 
-def test_document_metadata_and_response_match_openapi_types():
+def test_document_metadata_and_response_match_openapi_types(monkeypatch):
+    class Client:
+        def put_object(self, **kwargs):
+            pass
+
+        def start_execution(self, **kwargs):
+            pass
+
+    monkeypatch.setenv("BGA_RAW_BUCKET", "test-bucket")
+    monkeypatch.setenv("BGA_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:123:stateMachine:test")
+    monkeypatch.setattr("handlers.documents._aws_client", lambda service: Client())
     metadata = {
         "game_name": "Catan",
         "authority": "official",

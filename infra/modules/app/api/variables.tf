@@ -43,3 +43,18 @@ variable "vector_index_name" {
   type        = string
 }
 
+variable "raw_bucket_name" {
+  description = "S3 bucket where uploaded source PDFs are stored."
+  type        = string
+}
+
+variable "raw_prefix" {
+  description = "Key prefix used for uploaded source PDFs."
+  type        = string
+  default     = "raw/"
+}
+
+variable "state_machine_arn" {
+  description = "Ingestion state machine started after each document upload."
+  type        = string
+}

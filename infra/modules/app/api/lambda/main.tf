@@ -75,6 +75,26 @@ resource "aws_iam_role_policy" "model_access" {
   policy = data.aws_iam_policy_document.model_access.json
 }
 
+data "aws_iam_policy_document" "raw_upload" {
+  statement {
+    sid       = "UploadRawDocuments"
+    actions   = ["s3:PutObject"]
+    resources = ["arn:aws:s3:::${var.raw_bucket_name}/${trim(var.raw_prefix, "/")}/*"]
+  }
+
+  statement {
+    sid       = "StartIngestion"
+    actions   = ["states:StartExecution"]
+    resources = [var.state_machine_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "raw_upload" {
+  name   = "${var.name}-raw-upload"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.raw_upload.json
+}
+
 resource "aws_cloudwatch_log_group" "this" {
   for_each          = var.functions
   name              = "/aws/lambda/${var.name}-${each.key}"
@@ -100,6 +120,9 @@ resource "aws_lambda_function" "this" {
       ARBITER_VECTOR_BUCKET = var.vector_bucket_name
       ARBITER_VECTOR_INDEX  = var.vector_index_name
       ARBITER_EXPOSE_ERRORS = tostring(var.expose_errors)
+      BGA_RAW_BUCKET        = var.raw_bucket_name
+      BGA_RAW_PREFIX        = var.raw_prefix
+      BGA_STATE_MACHINE_ARN = var.state_machine_arn
     }
   }
 
@@ -107,6 +130,7 @@ resource "aws_lambda_function" "this" {
     aws_cloudwatch_log_group.this,
     aws_iam_role_policy_attachment.logs,
     aws_iam_role_policy.model_access,
+    aws_iam_role_policy.raw_upload,
   ]
 }
 
