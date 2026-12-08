@@ -25,6 +25,7 @@ module "evaluation_api" {
   vector_index_name  = aws_s3vectors_index.evaluation_chunks[0].index_name
   raw_bucket_name    = aws_s3_bucket.data_pipeline.bucket
   raw_prefix         = aws_s3_object.raw_prefix.key
+  state_machine_arn  = aws_sfn_state_machine.ingestion.arn
   chat_only          = true
 }
 
