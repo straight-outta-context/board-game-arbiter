@@ -1,4 +1,4 @@
-"""Extract text blocks from unencrypted PDFs, local HTML, and plain-text exports."""
+"""Extract text blocks from PDFs, local HTML, and plain-text exports."""
 
 from html.parser import HTMLParser
 from pathlib import Path
@@ -9,7 +9,7 @@ from .normalize import normalize_text
 
 
 class PdfPermissionError(ValueError):
-    """Raised when a PDF has encryption or text extraction is disallowed."""
+    """Raised when an encrypted PDF requires a non-empty password."""
 
 
 def extract_file(path: Path) -> list[TextBlock]:
@@ -82,10 +82,11 @@ def extract_pdf(path: Path) -> list[TextBlock]:
         raise RuntimeError("PDF extraction requires pypdf; install the project requirements first.") from exc
     reader = PdfReader(str(path), strict=False)
     if reader.is_encrypted:
-        raise PdfPermissionError(
-            "This PDF is encrypted. The pipeline will not attempt to remove restrictions; "
-            "provide an authorized, unencrypted copy that permits text extraction."
-        )
+        if not reader.decrypt(""):
+            raise PdfPermissionError(
+                "This PDF requires a password to open. The pipeline can process encrypted "
+                "PDFs that open with a blank password, but not password-protected PDFs."
+            )
 
     blocks: list[TextBlock] = []
     section: str | None = None

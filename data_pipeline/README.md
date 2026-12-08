@@ -12,6 +12,8 @@ The processor Lambda, indexer Lambda, state machine and their IAM roles are in `
 
 Each step retries Lambda service errors three times. Any other error ends the run in `IngestionFailed`, with the error and cause visible in the Step Functions console. The execution is named after the `document_id`.
 
+The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
+
 ## Connect the API to the processor
 
 The API's document-upload handler should perform these steps after validating the uploaded file and request metadata:

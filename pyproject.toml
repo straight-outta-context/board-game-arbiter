@@ -7,7 +7,7 @@ name = "board-game-arbiter-ingest"
 version = "0.1.0"
 description = "Local-first ingestion pipeline for approved board-game rules sources"
 requires-python = ">=3.11"
-dependencies = ["pypdf>=5.0,<7"]
+dependencies = ["pypdf[crypto]>=5.0,<7"]
 
 [project.optional-dependencies]
 aws = ["boto3>=1.35"]
