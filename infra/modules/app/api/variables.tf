@@ -60,3 +60,7 @@ variable "chat_only" {
   default     = false
 }
 
+variable "state_machine_arn" {
+  description = "Ingestion state machine started after each document upload."
+  type        = string
+}

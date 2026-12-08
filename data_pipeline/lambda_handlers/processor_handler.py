@@ -49,9 +49,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         s3.download_file(bucket, raw_key, str(input_path))
         result = process_document(
             input_path=input_path,
-            metadata=metadata,
+            metadata={**metadata, "document_id": document_id},
             output_dir=output_dir,
-            document_id=document_id,
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
             copy_raw=False,

@@ -29,6 +29,7 @@ module "lambda" {
   vector_index_name  = var.vector_index_name
   raw_bucket_name    = var.raw_bucket_name
   raw_prefix         = var.raw_prefix
+  state_machine_arn  = var.state_machine_arn
   expose_errors      = var.environment != "prod"
 }
 

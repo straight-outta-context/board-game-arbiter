@@ -25,3 +25,8 @@ output "evaluation_vector_index_name" {
 output "evaluation_api_endpoint" {
   value = module.app.evaluation_api_endpoint
 }
+
+
+output "ingestion_state_machine_arn" {
+  value = module.app.ingestion_state_machine_arn
+}

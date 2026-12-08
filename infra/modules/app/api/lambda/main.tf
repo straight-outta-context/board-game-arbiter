@@ -100,6 +100,12 @@ data "aws_iam_policy_document" "raw_upload" {
     actions   = ["s3:PutObject"]
     resources = ["arn:aws:s3:::${var.raw_bucket_name}/${trim(var.raw_prefix, "/")}/*"]
   }
+
+  statement {
+    sid       = "StartIngestion"
+    actions   = ["states:StartExecution"]
+    resources = [var.state_machine_arn]
+  }
 }
 
 resource "aws_iam_role_policy" "raw_upload" {
@@ -135,6 +141,7 @@ resource "aws_lambda_function" "this" {
       ARBITER_EXPOSE_ERRORS = tostring(var.expose_errors)
       BGA_RAW_BUCKET        = var.raw_bucket_name
       BGA_RAW_PREFIX        = var.raw_prefix
+      BGA_STATE_MACHINE_ARN = var.state_machine_arn
     }
   }
 

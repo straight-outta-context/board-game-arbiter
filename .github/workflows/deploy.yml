@@ -47,6 +47,14 @@ jobs:
         with:
           terraform_wrapper: false # Lets later steps read terraform output directly.
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Terraform deploys this ZIP as the data pipeline's processor and indexer Lambdas.
+      - name: Build the data pipeline Lambda package
+        run: python data_pipeline/build_lambda.py
+
       - name: Terraform
         working-directory: infra/environments/${{ env.ENVIRONMENT }}
         run: |
