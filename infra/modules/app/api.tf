@@ -1,3 +1,10 @@
+locals {
+  api_allowed_origins = concat(
+    [local.site_url],
+    var.environment == "dev" ? ["http://localhost:5173"] : [],
+  )
+}
+
 module "api" {
   source = "./api"
 
@@ -7,6 +14,7 @@ module "api" {
   raw_bucket_name    = aws_s3_bucket.data_pipeline.bucket
   raw_prefix         = aws_s3_object.raw_prefix.key
   state_machine_arn  = aws_sfn_state_machine.ingestion.arn
+  cors_allow_origins = local.api_allowed_origins
 }
 
 output "api_endpoint" {
@@ -27,6 +35,7 @@ module "evaluation_api" {
   raw_prefix         = aws_s3_object.raw_prefix.key
   state_machine_arn  = aws_sfn_state_machine.ingestion.arn
   chat_only          = true
+  cors_allow_origins = local.api_allowed_origins
 }
 
 output "evaluation_api_endpoint" {
