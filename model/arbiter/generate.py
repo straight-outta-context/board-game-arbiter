@@ -78,7 +78,8 @@ def build_messages(query, passages=None, history=None):
 def generate(game_name, query, passages=None, history=None, client=None):
     """Ask the model for a ruling. passages=None is the no-retrieval baseline.
 
-    Returns {"answer": str, "used_passages": [int]}.
+    Returns {"answer": str, "used_passages": [int], "usage": {...}}, where
+    usage holds the token counts Bedrock reports for the call.
     """
     if client is None:
         import boto3
@@ -91,11 +92,17 @@ def generate(game_name, query, passages=None, history=None, client=None):
         toolConfig=TOOL_CONFIG,
         inferenceConfig={"maxTokens": 600, "temperature": 0},
     )
+    reported = response.get("usage") or {}
+    usage = {
+        "input_tokens": reported.get("inputTokens"),
+        "output_tokens": reported.get("outputTokens"),
+    }
     for block in response["output"]["message"]["content"]:
         if "toolUse" in block:
             ruling = block["toolUse"]["input"]
             return {
                 "answer": ruling.get("answer") or NO_RULING,
                 "used_passages": ruling.get("used_passages") or [],
+                "usage": usage,
             }
-    return {"answer": NO_RULING, "used_passages": []}
+    return {"answer": NO_RULING, "used_passages": [], "usage": usage}
