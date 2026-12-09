@@ -329,6 +329,21 @@ def summarize(case_results: list[CaseResult]) -> dict[str, Any]:
     }
 
 
+def model_settings() -> dict[str, Any]:
+    """Which model version and settings a local run used, so reports can be compared."""
+    sys.path.insert(0, str(MODEL_ROOT))
+    from arbiter import config
+
+    return {
+        "model_version": config.MODEL_VERSION,
+        "answer_model_id": config.ANSWER_MODEL_ID,
+        "prompt_version": config.PROMPT_VERSION,
+        "top_k": config.TOP_K,
+        "temperature": config.TEMPERATURE,
+        "max_tokens": config.MAX_TOKENS,
+    }
+
+
 def markdown_report(report: dict[str, Any]) -> str:
     summary = report["summary"]
     pass_rate = summary["pass_rate"]
@@ -341,6 +356,7 @@ def markdown_report(report: dict[str, Any]) -> str:
         f"Generated: {report['generated_at']}", "",
         f"Suites: {', '.join(report['suites'])}", "",
         f"Use retrieval: {str(report['use_retrieval']).lower()}", "",
+        f"Model: {json.dumps(report.get('model'))}", "",
         f"Overall quality cases: {overall}", "",
         "## Quality results", "",
         "| Case | Category | Result | Latency (ms) | Sources | Est. cost |",
@@ -523,6 +539,8 @@ def main() -> int:
             "bucket": os.environ.get("ARBITER_VECTOR_BUCKET", "bga-dev-vectors"),
             "index": os.environ.get("ARBITER_VECTOR_INDEX", "rules-chunks"),
         } if args.local else None,
+        # Endpoint runs cannot see the deployed settings, so they record none.
+        "model": model_settings() if args.local else None,
         "pricing": {
             "input_per_million_tokens_usd": args.input_price_per_million,
             "output_per_million_tokens_usd": args.output_price_per_million,

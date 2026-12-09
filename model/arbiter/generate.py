@@ -25,6 +25,12 @@ GROUNDED_RULES = (
     "and leave used_passages empty. Do not answer from memory."
 )
 
+# Prompt text by version. A registry version names one of these keys. To try
+# a new prompt, add an entry here; never edit one that a version already uses.
+PROMPTS = {
+    "v1": {"base": BASE_PROMPT, "grounded": GROUNDED_RULES},
+}
+
 TOOL_CONFIG = {
     "tools": [{
         "toolSpec": {
@@ -45,8 +51,9 @@ TOOL_CONFIG = {
 
 
 def build_system_prompt(game_name, grounded):
-    prompt = BASE_PROMPT.format(game_name=game_name)
-    return prompt + GROUNDED_RULES if grounded else prompt
+    version = PROMPTS[config.PROMPT_VERSION]
+    prompt = version["base"].format(game_name=game_name)
+    return prompt + version["grounded"] if grounded else prompt
 
 
 def format_passages(passages):
@@ -90,7 +97,7 @@ def generate(game_name, query, passages=None, history=None, client=None):
         system=[{"text": build_system_prompt(game_name, grounded=passages is not None)}],
         messages=build_messages(query, passages, history),
         toolConfig=TOOL_CONFIG,
-        inferenceConfig={"maxTokens": 600, "temperature": 0},
+        inferenceConfig={"maxTokens": config.MAX_TOKENS, "temperature": config.TEMPERATURE},
     )
     reported = response.get("usage") or {}
     usage = {

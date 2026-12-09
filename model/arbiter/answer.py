@@ -81,6 +81,7 @@ def answer_question(game_name, query, history=None, use_retrieval=True):
         "game_id": None,
         "use_retrieval": use_retrieval,
         "question": query,
+        "model_version": config.MODEL_VERSION,
         "model_id": config.ANSWER_MODEL_ID,
         "prompt_version": config.PROMPT_VERSION,
     }
