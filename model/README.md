@@ -67,13 +67,15 @@ What to know:
 
 | File | Job |
 |---|---|
-| `arbiter/config.py` | Every setting: model IDs, vector bucket and index, `top_k` |
+| `arbiter/config.py` | Static defaults and the source template published to Bedrock Prompt Management |
 | `arbiter/games.json` | Maps `game_id` in the chunks to the display name in the API |
 | `arbiter/chunks.py` | Reads chunk records (local file, folder or `s3://` prefix) and checks required fields |
 | `arbiter/index.py` | Embeds each chunk with Titan Embed v2 and writes it to the vector index |
 | `arbiter/retrieve.py` | Embeds the question and searches the index, filtered to one game |
-| `arbiter/generate.py` | The prompts (by version) and the one call to the answer model |
+| `arbiter/generate.py` | Formats evidence and invokes an immutable managed prompt |
 | `arbiter/registry.py` | Reads and writes model versions in SageMaker Model Registry |
+| `arbiter/routing.py` | Selects stable/candidate versions from AppConfig |
+| `arbiter/settings.py` | Immutable settings used for one request |
 | `arbiter/answer.py` | `answer_question` and `list_games`, the functions the API calls |
 | `arbiter/handler.py` | Thin Lambda handler for `POST /v1/chat` and `GET /v1/games` |
 | `../infra/modules/app/model.tf` | The vector bucket and index, and the registry's model package group |
@@ -138,6 +140,19 @@ for the API, and `data_pipeline/build_lambda.py` packages `model/arbiter/` for t
 
 ## Model versions
 
+Pushes that change model or evaluation files on either `dev` or `main` now publish a Bedrock
+managed-prompt version, register it with its Git commit and prompt hash, run evaluation, upload
+the report to S3, and leave a passing version at `PendingManualApproval`. A failing version is
+marked `Rejected`. Approval starts a Step Functions workflow that introduces the version as a
+10% AppConfig canary, waits two hours, and promotes it automatically if no failure alarm fires.
+An alarm rolls it back immediately. Missing data is non-breaching and there is no minimum-request
+requirement, so a zero-traffic canary is promoted after two hours. `python -m dev.routing promote`
+and `rollback` remain available for manual intervention.
+
+The candidate failure thresholds are: 5% application error rate for two consecutive five-minute
+periods; three application errors in five minutes; p95 latency of 25 seconds for three consecutive
+five-minute periods; two dependency errors in five minutes; or any prompt/configuration error.
+
 A version is a named set of answer settings: the answer model, the prompt, `top_k`, temperature
 and max tokens. Versions live in SageMaker Model Registry, in the model package group `bga-rag`,
 one model package per version. Run these from the `model/` folder, signed in as `bga-model-eng`.
@@ -165,11 +180,11 @@ one model package per version. Run these from the `model/` folder, signed in as 
 
 What to know:
 
-- **Trying a version anywhere:** set `ARBITER_MODEL_VERSION` before `dev.ask`, `dev.local_api` or the harness. `approved` means the newest approved version.
-- **A new prompt:** add an entry to `PROMPTS` in `generate.py` (`"v2": {...}`), then register a version with `--prompt-version v2`. Never edit a prompt a version already uses, or old results stop meaning anything.
+- **Trying a version anywhere:** set `ARBITER_MODEL_VERSION` to an exact version before `dev.ask`, `dev.local_api` or the harness.
+- **A new prompt:** edit the source template in `config.py`; CI snapshots it as a new immutable Bedrock managed-prompt version.
 - **A different answer model:** `--answer-model-id <id>`. The `bga-model-eng` role may call only Haiku 4.5, so another model must first be allowed in `infra/org/identity_center.tf`.
 - **The embedding model is not part of a version.** Changing it means a new index and re-indexing every chunk.
-- **The deployed API ignores the registry for now.** It uses the defaults in `config.py` until `ARBITER_MODEL_VERSION` is set on the Lambda.
+- **The deployed API uses AppConfig.** Before the first promotion it uses compiled defaults; afterward it loads exact stable/candidate registry versions.
 - **A version that cannot be read stops the backend** with an error naming it. It never falls back to other settings silently.
 
 ## What gets logged
@@ -198,8 +213,10 @@ appears in the function's CloudWatch log group.
 | `ARBITER_VECTOR_INDEX` | `rules-chunks` |
 | `ARBITER_TOP_K` | `5` |
 | `ARBITER_ANSWER_MODEL_ID` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` |
-| `ARBITER_MODEL_VERSION` | not set: the defaults in `config.py`. A number or `approved` loads that version from the registry |
+| `ARBITER_MODEL_VERSION` | Optional exact-version override for local evaluation; production normally uses AppConfig |
 | `ARBITER_MODEL_GROUP` | `bga-rag` |
+| `ARBITER_APPCONFIG_APPLICATION`, `ARBITER_APPCONFIG_ENVIRONMENT`, `ARBITER_APPCONFIG_PROFILE` | Runtime routing identifiers supplied by Terraform |
+| `ARBITER_APPCONFIG_STRATEGY` | Deployment strategy ID required by the manual `dev.routing` command |
 
 ## How a chunk becomes a citation
 

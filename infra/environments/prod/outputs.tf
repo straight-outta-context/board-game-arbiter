@@ -38,3 +38,7 @@ output "amplify_app_id" {
 output "site_url" {
   value = module.app.site_url
 }
+
+output "model_routing" {
+  value = module.app.model_routing
+}

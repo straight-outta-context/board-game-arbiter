@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from . import config, generate, retrieve
+from . import config, generate, retrieve, routing, telemetry
 from .generate import NO_RULING
 
 # One JSON line per answer, for monitoring. Lambda only shows warnings unless
@@ -62,7 +62,7 @@ def _timed(log, name, function, *args):
         log[name] = round((time.perf_counter() - started) * 1000)
 
 
-def answer_question(game_name, query, history=None, use_retrieval=True):
+def answer_question(game_name, query, history=None, use_retrieval=True, settings=None):
     """Answer a rules question for one game.
 
     Returns {"game_name", "answer", "sources"}. An unknown game or a question
@@ -75,27 +75,40 @@ def answer_question(game_name, query, history=None, use_retrieval=True):
 
     Every call writes one JSON log line (see README, "What gets logged").
     """
+    settings = settings or routing.select_settings()
     log = {
         "event": "answer",
         "outcome": "no_ruling",
         "game_id": None,
         "use_retrieval": use_retrieval,
         "question": query,
-        "model_version": config.MODEL_VERSION,
-        "model_id": config.ANSWER_MODEL_ID,
-        "prompt_version": config.PROMPT_VERSION,
+        "model_version": settings.version,
+        "model_id": settings.answer_model_id,
+        "prompt_version": settings.prompt_arn or settings.prompt_version,
     }
     try:
-        return _timed(log, "total_ms", _answer, game_name, query, history, use_retrieval, log)
+        return _timed(
+            log, "total_ms", _answer,
+            game_name, query, history, use_retrieval, settings, log,
+        )
     except Exception as error:
         log["outcome"] = "error"
         log["error"] = type(error).__name__
+        code = ((getattr(error, "response", {}) or {}).get("Error", {}) or {}).get("Code")
+        configuration_codes = {"ValidationException", "ResourceNotFoundException", "AccessDeniedException"}
+        log["error_kind"] = (
+            "configuration"
+            if isinstance(error, (LookupError, ValueError, KeyError, TypeError))
+            or code in configuration_codes
+            else "dependency"
+        )
         raise
     finally:
         logger.info(json.dumps(log))
+        telemetry.publish_candidate(settings, log)
 
 
-def _answer(game_name, query, history, use_retrieval, log):
+def _answer(game_name, query, history, use_retrieval, settings, log):
     """The steps of answer_question. Fills in log as it goes."""
     game = find_game(game_name)
     if game is None:
@@ -105,17 +118,23 @@ def _answer(game_name, query, history, use_retrieval, log):
     log["game_id"] = game_id
 
     if not use_retrieval:
-        ruling = _timed(log, "generate_ms", generate.generate, display_name, query, None, history)
+        ruling = _timed(
+            log, "generate_ms", generate.generate,
+            display_name, query, None, history, settings,
+        )
         log.update(ruling.get("usage") or {}, outcome="baseline")
         return _response(display_name, ruling["answer"])
 
-    passages = _timed(log, "retrieve_ms", retrieve.retrieve, query, game_id)
+    passages = _timed(log, "retrieve_ms", retrieve.retrieve, query, game_id, settings.top_k)
     log["retrieved"] = len(passages)
     log["distances"] = [chunk.get("distance") for chunk in passages]
     if not passages:
         return _response(display_name, NO_RULING)
 
-    ruling = _timed(log, "generate_ms", generate.generate, display_name, query, passages, history)
+    ruling = _timed(
+        log, "generate_ms", generate.generate,
+        display_name, query, passages, history, settings,
+    )
     log.update(ruling.get("usage") or {})
     used = []
     for number in ruling["used_passages"]:

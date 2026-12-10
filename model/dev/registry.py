@@ -15,7 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
-from arbiter import config, generate, registry
+from arbiter import config, registry
 
 
 def main():
@@ -23,8 +23,11 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
 
     add = commands.add_parser("register", help="add a version; unset options take config.py's values")
+    add.add_argument("--prompt-arn", default=None)
+    add.add_argument("--prompt-sha256", default=None)
+    add.add_argument("--git-commit", default=None)
     add.add_argument("--answer-model-id", default=config.ANSWER_MODEL_ID)
-    add.add_argument("--prompt-version", default=config.PROMPT_VERSION, choices=sorted(generate.PROMPTS))
+    add.add_argument("--prompt-version", default=config.PROMPT_VERSION)
     add.add_argument("--top-k", type=int, default=config.TOP_K)
     add.add_argument("--temperature", type=float, default=config.TEMPERATURE)
     add.add_argument("--max-tokens", type=int, default=config.MAX_TOKENS)
@@ -35,10 +38,18 @@ def main():
     score = commands.add_parser("record", help="write an evaluation report's results onto a version")
     score.add_argument("version", type=int)
     score.add_argument("report", type=Path, help="a rag_evaluation_*.json from the harness")
+    score.add_argument("--report-uri", help="durable S3 URI for the complete report")
+
+    reject = commands.add_parser("reject", help="mark a failed candidate as rejected")
+    reject.add_argument("version", type=int)
 
     args = parser.parse_args()
     if args.command == "register":
-        settings = {name: getattr(args, name) for name in registry.SETTINGS}
+        settings = {
+            name: getattr(args, name)
+            for name in registry.SETTINGS
+            if hasattr(args, name) and getattr(args, name) is not None
+        }
         number = registry.register(settings, args.note)
         print(f"Registered version {number} in {registry.GROUP}, waiting for approval: {settings}")
     elif args.command == "list":
@@ -49,7 +60,7 @@ def main():
             stored = client.describe_model_package(ModelPackageName=entry["arn"])
             print(f"{entry['version']:>3}  {entry['status']:<22} "
                   f"{json.dumps(stored.get('CustomerMetadataProperties') or {}, sort_keys=True)}")
-    else:
+    elif args.command == "record":
         report = json.loads(args.report.read_text(encoding="utf-8"))
         tested = (report.get("model") or {}).get("model_version")
         if tested != args.version:
@@ -65,8 +76,13 @@ def main():
             "eval_use_retrieval": report["use_retrieval"],
             "eval_report": args.report.name,
         }
+        if args.report_uri:
+            metrics["eval_report_uri"] = args.report_uri
         registry.record(args.version, metrics)
         print(f"Recorded on version {args.version}: {metrics}")
+    else:
+        registry.set_approval(args.version, "Rejected")
+        print(f"Rejected version {args.version}")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,11 @@ variable "name" {
   description = "Name prefix for Lambda resources."
 }
 
+variable "environment" {
+  type        = string
+  description = "Deployment environment used as the candidate metric dimension."
+}
+
 variable "source_dir" {
   type        = string
   description = "Directory containing the Python Lambda package."
@@ -71,3 +76,7 @@ variable "state_machine_arn" {
   description = "Ingestion state machine started after each document upload."
   type        = string
 }
+
+variable "appconfig_application_id" { type = string }
+variable "appconfig_environment_id" { type = string }
+variable "appconfig_profile_id" { type = string }

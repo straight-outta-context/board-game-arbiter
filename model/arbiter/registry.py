@@ -11,11 +11,14 @@ GROUP = os.environ.get("ARBITER_MODEL_GROUP", "bga-rag")
 
 # The settings a version may set, and the type each is read back as.
 SETTINGS = {
+    "prompt_arn": str,
     "answer_model_id": str,
     "prompt_version": str,
     "top_k": int,
     "temperature": float,
     "max_tokens": int,
+    "git_commit": str,
+    "prompt_sha256": str,
 }
 
 
@@ -89,4 +92,15 @@ def record(version, metrics, client=None):
     client.update_model_package(
         ModelPackageArn=find(version, client)["arn"],
         CustomerMetadataProperties={name: str(value) for name, value in metrics.items()},
+    )
+
+
+def set_approval(version, status, client=None):
+    """Set the manual lifecycle status of one exact version."""
+    if status not in {"Approved", "Rejected", "PendingManualApproval"}:
+        raise ValueError(f"Invalid approval status: {status}")
+    client = _client(client)
+    client.update_model_package(
+        ModelPackageArn=find(version, client)["arn"],
+        ModelApprovalStatus=status,
     )
