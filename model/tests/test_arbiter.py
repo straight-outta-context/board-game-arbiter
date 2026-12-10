@@ -78,6 +78,12 @@ def test_maes_example_maps_to_camerons_source_fields():
     assert source["excerpt"] == FAQ["text"]
 
 
+def test_source_name_prefers_the_chunks_own_source_name():
+    named = {**FAQ, "metadata": {**FAQ["metadata"], "source_name": "CATAN FAQ"}}
+
+    assert answer.to_source(named)["source_name"] == "CATAN FAQ"
+
+
 # --- answer_question --------------------------------------------------------
 
 def test_answer_cites_only_the_passages_the_model_used(fake_backend):
@@ -133,6 +139,25 @@ def test_passage_numbers_out_of_range_or_repeated_are_ignored(fake_backend):
     assert response["sources"] == [answer.to_source(FAQ)]
 
 
+def test_passage_numbers_that_are_not_integers_are_ignored(fake_backend):
+    fake_backend["passages"] = [SETTLEMENTS, FAQ]
+    fake_backend["ruling"] = {"answer": "No.", "used_passages": ["2", None, 1.5, 2]}
+
+    response = answer.answer_question("Catan", "q")
+
+    assert response["sources"] == [answer.to_source(FAQ)]
+
+
+def test_no_ruling_reply_that_still_cites_passages_shows_no_sources(fake_backend):
+    fake_backend["passages"] = [SETTLEMENTS]
+    fake_backend["ruling"] = {"answer": NO_RULING, "used_passages": [1]}
+
+    response = answer.answer_question("Catan", "How many sheep for a castle?")
+
+    assert response["answer"] == NO_RULING
+    assert response["sources"] == []
+
+
 def test_ruling_from_unofficial_sources_only_is_labeled(fake_backend):
     fake_backend["passages"] = [FORUM]
     fake_backend["ruling"] = {"answer": "Each trade needs a card each way.", "used_passages": [1]}
@@ -164,6 +189,50 @@ def test_list_games_returns_display_names():
     assert answer.list_games() == ["Catan", "Ticket to Ride: Europe"]
 
 
+# --- monitoring log ---------------------------------------------------------
+
+def logged(caplog):
+    """The JSON log lines answer_question wrote during the test."""
+    return [json.loads(r.getMessage()) for r in caplog.records if r.name == "arbiter"]
+
+
+def test_an_answer_writes_one_log_line_with_its_measurements(fake_backend, caplog):
+    fake_backend["passages"] = [{**SETTLEMENTS, "distance": 0.4}, {**FAQ, "distance": 0.2}]
+    fake_backend["ruling"] = {
+        "answer": "No.", "used_passages": [2],
+        "usage": {"input_tokens": 120, "output_tokens": 30},
+    }
+
+    answer.answer_question("Catan", "Can I win in the special building phase?")
+
+    [line] = logged(caplog)
+    assert line["event"] == "answer" and line["outcome"] == "answered"
+    assert line["game_id"] == "catan" and line["use_retrieval"] is True
+    assert line["question"] == "Can I win in the special building phase?"
+    assert line["retrieved"] == 2 and line["distances"] == [0.4, 0.2]
+    assert line["cited_chunk_ids"] == [FAQ["chunk_id"]]
+    assert line["input_tokens"] == 120 and line["output_tokens"] == 30
+    assert line["prompt_version"] and line["model_id"]
+    for timing in ("retrieve_ms", "generate_ms", "total_ms"):
+        assert line[timing] >= 0
+
+
+def test_no_ruling_unknown_game_and_errors_are_logged_by_outcome(fake_backend, caplog, monkeypatch):
+    answer.answer_question("Catan", "How many sheep for a castle?")
+    answer.answer_question("Some Other Game", "Can I win?")
+
+    def broken_retrieve(query, game_id):
+        raise RuntimeError("index unreachable")
+
+    monkeypatch.setattr(retrieve, "retrieve", broken_retrieve)
+    with pytest.raises(RuntimeError):
+        answer.answer_question("Catan", "q")
+
+    lines = logged(caplog)
+    assert [line["outcome"] for line in lines] == ["no_ruling", "unknown_game", "error"]
+    assert lines[2]["error"] == "RuntimeError"
+
+
 # --- prompt and model call --------------------------------------------------
 
 class FakeConverse:
@@ -172,7 +241,10 @@ class FakeConverse:
 
     def converse(self, **request):
         self.request = request
-        return {"output": {"message": {"content": self.content}}}
+        return {
+            "output": {"message": {"content": self.content}},
+            "usage": {"inputTokens": 120, "outputTokens": 30},
+        }
 
 
 def test_grounded_prompt_numbers_passages_and_demands_grounding():
@@ -180,7 +252,10 @@ def test_grounded_prompt_numbers_passages_and_demands_grounding():
 
     ruling = generate.generate("Catan", "Can I win?", [FAQ, FORUM], client=client)
 
-    assert ruling == {"answer": "No.", "used_passages": [1]}
+    assert ruling == {
+        "answer": "No.", "used_passages": [1],
+        "usage": {"input_tokens": 120, "output_tokens": 30},
+    }
     system = client.request["system"][0]["text"]
     user = client.request["messages"][-1]["content"][0]["text"]
     assert "Catan" in system and NO_RULING in system
@@ -211,8 +286,10 @@ def test_history_turns_come_before_the_question():
 def test_reply_without_a_tool_call_becomes_no_ruling():
     client = FakeConverse([{"text": "I refuse."}])
 
-    assert generate.generate("Catan", "q", [FAQ], client=client) == {
-        "answer": NO_RULING, "used_passages": []}
+    ruling = generate.generate("Catan", "q", [FAQ], client=client)
+
+    assert ruling["answer"] == NO_RULING
+    assert ruling["used_passages"] == []
 
 
 # --- index and retrieve -----------------------------------------------------
@@ -261,6 +338,16 @@ def test_null_metadata_is_dropped_and_text_is_stored_with_the_vector():
     assert vector["key"] == FAQ["chunk_id"]
     assert "page" not in vector["metadata"]
     assert vector["metadata"]["text"] == FAQ["text"]
+
+
+def test_nested_metadata_is_flattened_because_the_index_rejects_objects():
+    metadata = {**FAQ["metadata"], "player_count": {"min": 3, "max": 4}, "extra": {"a": 1}}
+
+    stored = index.to_vector({**FAQ, "metadata": metadata}, [0.1])["metadata"]
+
+    assert stored["player_count"] == "3-4"
+    assert stored["extra"] == '{"a": 1}'
+    assert stored["chunk_index"] == 1
 
 
 def test_indexing_a_game_missing_from_games_json_fails():

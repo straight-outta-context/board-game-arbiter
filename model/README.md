@@ -25,8 +25,10 @@ It prints `Indexed N chunks into <bucket>/<index>` when it finishes.
 
 What to know:
 
-- **Input:** every `.jsonl` or `.json` file under the prefix. It also takes a local file or folder, which is handy for testing.
+- **Input:** every `.jsonl` or `.json` file under the prefix: JSON Lines, a JSON array, or one JSON object per file. It also takes a local file or folder, which is handy for testing.
 - **Required in every chunk:** `chunk_id`, `text`, `metadata.game_id`, `metadata.authority`, `metadata.source_title`. A chunk missing one stops the run with a message naming the chunk and the field.
+- **Nested values:** the index stores no nested objects. A `player_count` of `{"min": 3, "max": 4}` is stored as `"3-4"`; any other object is stored as its JSON text.
+- **Give it the `chunks/` prefix, not the bucket:** it reads every `.json` and `.jsonl` file under the prefix, and the files in `extracted/` are not chunks.
 - **Changed chunks:** re-run the command. A chunk with the same `chunk_id` replaces the old one.
 - **Removed chunks:** a chunk you delete from S3 stays in the index. Tell Boston if you need one taken out.
 - **New games:** for now the game's `game_id` must be listed in `arbiter/games.json`, or the run stops. Add a line there (`"game-id": "Display Name"`) when you add a game.
@@ -51,6 +53,8 @@ What to know:
 
 - **What you add:** `request_id` and `conversation_id`. The backend returns the other three fields of the `/v1/chat` response, with `sources` already in the contract's format.
 - **No ruling:** an unknown game or an uncovered question is not an error. `answer` is "I couldn't find a ruling for that question in my sources." and `sources` is `[]`.
+- **Unofficial rulings:** a ruling that rests only on unofficial sources starts with "I found no official ruling in my sources. Unofficial ruling:".
+- **Earlier turns:** `history` takes them as `[{"role": "user" | "assistant", "content": "..."}]`. Nothing stores conversations; `conversation_id` is only passed through.
 - **Errors:** the functions do not validate input. Check `game_name` and `query` yourself. A failed AWS call raises an exception.
 - **Packaging:** bundle the `model/arbiter/` folder into your Lambda package, plus `boto3` from `requirements.txt` (S3 Vectors is recent, so do not rely on the version built into the Lambda runtime).
 - **Timeout:** set the Lambda timeout to at least 15 seconds. An answer takes about 2.5 seconds and Lambda's default is 3.
@@ -72,6 +76,7 @@ What to know:
 | `arbiter/answer.py` | `answer_question` and `list_games`, the functions the API calls |
 | `arbiter/handler.py` | Thin Lambda handler for `POST /v1/chat` and `GET /v1/games` |
 | `../infra/modules/app/model.tf` | The vector bucket and index |
+| `dev/` | Tools for running the backend and the API locally (not deployed) |
 
 ## Run the tests
 
@@ -82,35 +87,70 @@ pip install -r model/requirements-dev.txt
 python -m pytest model/tests -v
 ```
 
-## Index chunks
+## Run it locally
 
-Run from the `model/` folder with AWS credentials that can call Bedrock and S3 Vectors.
+These call real Bedrock and the dev vector index with your own AWS credentials. Nothing here
+writes to the index.
+
+Sign in once (the `bga-model-eng` role can call Bedrock and read the index; the frontend role cannot):
 
 ```
-python -m arbiter.index tests/sample_chunks.jsonl
-python -m arbiter.index s3://<bucket>/<prefix>/
+aws configure sso          # access portal URL from the team, role bga-model-eng, profile name bga-model-eng
+aws sso login --profile bga-model-eng
 ```
 
-- Input can be JSON Lines, a JSON array, or one JSON object per file.
-- Re-running is safe. A chunk with the same `chunk_id` replaces the old one.
-- A chunk whose `game_id` is not in `games.json` stops the run. Add the game there first.
-- A chunk removed from the source is not removed from the index.
+Then, in PowerShell, from the `model/` folder:
 
-## Ask a question
-
-```python
-from arbiter.answer import answer_question
-answer_question("Catan", "Can a player win during the special building phase?")
-# {"game_name": "Catan", "answer": "...", "sources": [...]}
+```
+$env:AWS_PROFILE = "bga-model-eng"
+$env:ARBITER_VECTOR_BUCKET = "bga-dev-vectors"
+$env:ARBITER_EXPOSE_ERRORS = "true"
+python -m dev.ask "Catan" "Can a player win during the special building phase?"
+python -m dev.local_api
 ```
 
-- An unknown game, or a question the sources do not cover, returns
-  "I couldn't find a ruling for that question in my sources." with `"sources": []`.
-- A ruling that rests only on unofficial sources starts with
-  "I found no official ruling in my sources. Unofficial ruling:".
-- `use_retrieval=False` is the evaluation baseline: same model, no passages, no sources.
-- `history` takes earlier turns as `[{"role": "user" | "assistant", "content": "..."}]`.
-  The handler does not store conversations; it only passes `conversation_id` through.
+| Command | What it does |
+|---|---|
+| `python -m dev.ask "<game>" "<question>"` | Asks one question. Prints what retrieval found, the answer, its sources and the log line. `--baseline` skips retrieval. Run it first: it proves your credentials, Bedrock access and the index all work. |
+| `python -m dev.local_api` | Serves the API at `http://localhost:8000` by calling the real Lambda handlers in `api/gateway/src`. |
+
+To use the web app, leave `dev.local_api` running and, in a second terminal in `frontend/`:
+
+```
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` and enter `http://localhost:8000` as the API Gateway URL. The game
+list loads, and each question prints a log line in the `dev.local_api` terminal.
+
+- **"I couldn't find a ruling" for everything:** the index has no chunks for that game. Set
+  `$env:ARBITER_VECTOR_INDEX = "rules-chunks-evaluation"` (the index the deploy seeds with test
+  rules) and restart `dev.local_api`.
+- **Uploads fail locally (HTTP 500):** the upload handler needs the real raw bucket and
+  pipeline. Test uploads against the deployed dev API, which accepts requests from `localhost:5173`.
+- **Sample or test chunks** go in `rules-chunks-evaluation`, never `rules-chunks`, which the app reads.
+- **Quality checks:** `evaluation/README.md`.
+
+Nothing in `model/dev/` is deployed. Terraform packages `model/arbiter/` with `api/gateway/src/`
+for the API, and `data_pipeline/build_lambda.py` packages `model/arbiter/` for the indexer.
+
+## What gets logged
+
+Every call to `answer_question` writes one JSON line to the `arbiter` logger. In Lambda it
+appears in the function's CloudWatch log group.
+
+| Field | Meaning |
+|---|---|
+| `event` | Always `answer` |
+| `outcome` | `answered`, `unofficial`, `no_ruling`, `unknown_game`, `baseline` or `error` |
+| `game_id`, `question`, `use_retrieval` | What was asked. The question is logged in full. |
+| `retrieved`, `distances` | How many passages the search returned, and how close each was (smaller is closer) |
+| `cited_chunk_ids` | The chunks the ruling relied on |
+| `input_tokens`, `output_tokens` | Token counts Bedrock reported for the answer |
+| `retrieve_ms`, `generate_ms`, `total_ms` | Time spent searching, generating, and in total |
+| `model_id`, `prompt_version` | Which model and prompt produced the answer |
+| `error` | The exception type, when `outcome` is `error` |
 
 ## Settings
 
@@ -127,6 +167,6 @@ answer_question("Catan", "Can a player win during the special building phase?")
 | API source field | Chunk field |
 |---|---|
 | `authority`, `source_title`, `source_type`, `source_url`, `source_version`, `section`, `page` | same name in `metadata` |
-| `source_name` | `metadata.source_id` |
+| `source_name` | `metadata.source_name`, or `metadata.source_id` if the chunk has none |
 | `excerpt` | `text` |
 | `document_id` | not sent (chunks have no document ID) |

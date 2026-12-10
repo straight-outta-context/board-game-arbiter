@@ -1,7 +1,16 @@
 """The backend's public functions: answer_question and list_games."""
 
+import json
+import logging
+import time
+
 from . import config, generate, retrieve
 from .generate import NO_RULING
+
+# One JSON line per answer, for monitoring. Lambda only shows warnings unless
+# the level is set here; in Lambda the line lands in the CloudWatch log group.
+logger = logging.getLogger("arbiter")
+logger.setLevel(logging.INFO)
 
 UNOFFICIAL_PREFIX = "I found no official ruling in my sources. Unofficial ruling: "
 
@@ -34,7 +43,7 @@ def list_games():
 def to_source(chunk):
     """Turn one of Mae's chunks into one of Cameron's source citations."""
     metadata = chunk["metadata"]
-    source = {"source_name": metadata.get("source_id")}
+    source = {"source_name": metadata.get("source_name") or metadata.get("source_id")}
     source.update({field: metadata.get(field) for field in COPIED_FIELDS})
     source["excerpt"] = chunk["text"]
     return source
@@ -42,6 +51,15 @@ def to_source(chunk):
 
 def _response(game_name, answer, sources=()):
     return {"game_name": game_name, "answer": answer, "sources": list(sources)}
+
+
+def _timed(log, name, function, *args):
+    """Call the function and record how long it took, in milliseconds."""
+    started = time.perf_counter()
+    try:
+        return function(*args)
+    finally:
+        log[name] = round((time.perf_counter() - started) * 1000)
 
 
 def answer_question(game_name, query, history=None, use_retrieval=True):
@@ -54,32 +72,65 @@ def answer_question(game_name, query, history=None, use_retrieval=True):
     history is an optional list of earlier turns, each
     {"role": "user" | "assistant", "content": str}.
     use_retrieval=False is the evaluation baseline: no passages, no sources.
+
+    Every call writes one JSON log line (see README, "What gets logged").
     """
+    log = {
+        "event": "answer",
+        "outcome": "no_ruling",
+        "game_id": None,
+        "use_retrieval": use_retrieval,
+        "question": query,
+        "model_id": config.ANSWER_MODEL_ID,
+        "prompt_version": config.PROMPT_VERSION,
+    }
+    try:
+        return _timed(log, "total_ms", _answer, game_name, query, history, use_retrieval, log)
+    except Exception as error:
+        log["outcome"] = "error"
+        log["error"] = type(error).__name__
+        raise
+    finally:
+        logger.info(json.dumps(log))
+
+
+def _answer(game_name, query, history, use_retrieval, log):
+    """The steps of answer_question. Fills in log as it goes."""
     game = find_game(game_name)
     if game is None:
+        log["outcome"] = "unknown_game"
         return _response(game_name, NO_RULING)
     game_id, display_name = game
+    log["game_id"] = game_id
 
     if not use_retrieval:
-        ruling = generate.generate(display_name, query, None, history)
+        ruling = _timed(log, "generate_ms", generate.generate, display_name, query, None, history)
+        log.update(ruling.get("usage") or {}, outcome="baseline")
         return _response(display_name, ruling["answer"])
 
-    passages = retrieve.retrieve(query, game_id)
+    passages = _timed(log, "retrieve_ms", retrieve.retrieve, query, game_id)
+    log["retrieved"] = len(passages)
+    log["distances"] = [chunk.get("distance") for chunk in passages]
     if not passages:
         return _response(display_name, NO_RULING)
 
-    ruling = generate.generate(display_name, query, passages, history)
+    ruling = _timed(log, "generate_ms", generate.generate, display_name, query, passages, history)
+    log.update(ruling.get("usage") or {})
     used = []
     for number in ruling["used_passages"]:
-        if 1 <= number <= len(passages) and passages[number - 1] not in used:
+        in_range = isinstance(number, int) and 1 <= number <= len(passages)
+        if in_range and passages[number - 1] not in used:
             used.append(passages[number - 1])
 
     # A ruling that cites nothing is not grounded, so it is not passed on.
-    if not used:
+    # Nor are sources shown under a reply that says there is no ruling.
+    answer = ruling["answer"]
+    if not used or NO_RULING in answer:
         return _response(display_name, NO_RULING)
 
-    answer = ruling["answer"]
     only_unofficial = all(c["metadata"].get("authority") != "official" for c in used)
     if only_unofficial and "unofficial" not in answer.lower():
         answer = UNOFFICIAL_PREFIX + answer
+    log["outcome"] = "unofficial" if only_unofficial else "answered"
+    log["cited_chunk_ids"] = [chunk["chunk_id"] for chunk in used]
     return _response(display_name, answer, [to_source(chunk) for chunk in used])
