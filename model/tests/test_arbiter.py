@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from arbiter import answer, chunks, config, generate, handler, index, registry, retrieve
+from arbiter import answer, chunks, config, generate, handler, index, registry, retrieve, routing, telemetry
 from arbiter.generate import NO_RULING
+from arbiter.settings import ModelSettings
 
 SAMPLE_PATH = Path(__file__).with_name("sample_chunks.jsonl")
 SAMPLES = {c["chunk_id"]: c for c in chunks.read_chunks(SAMPLE_PATH)}
@@ -27,11 +28,11 @@ def fake_backend(monkeypatch):
     """Replace retrieval and generation. Returns a dict to set what they give back."""
     state = {"passages": [], "ruling": {"answer": "", "used_passages": []}, "calls": []}
 
-    def fake_retrieve(query, game_id):
+    def fake_retrieve(query, game_id, top_k=None):
         state["calls"].append(("retrieve", game_id))
         return state["passages"]
 
-    def fake_generate(game_name, query, passages=None, history=None):
+    def fake_generate(game_name, query, passages=None, history=None, settings=None):
         state["calls"].append(("generate", passages))
         return state["ruling"]
 
@@ -221,7 +222,7 @@ def test_no_ruling_unknown_game_and_errors_are_logged_by_outcome(fake_backend, c
     answer.answer_question("Catan", "How many sheep for a castle?")
     answer.answer_question("Some Other Game", "Can I win?")
 
-    def broken_retrieve(query, game_id):
+    def broken_retrieve(query, game_id, top_k=None):
         raise RuntimeError("index unreachable")
 
     monkeypatch.setattr(retrieve, "retrieve", broken_retrieve)
@@ -421,10 +422,13 @@ class FakeRegistry:
     def describe_model_package(self, ModelPackageName):
         return next(p for p in self.packages if p["ModelPackageArn"] == ModelPackageName)
 
-    def update_model_package(self, ModelPackageArn, CustomerMetadataProperties):
-        self.describe_model_package(ModelPackageArn)["CustomerMetadataProperties"].update(
-            CustomerMetadataProperties
-        )
+    def update_model_package(
+        self, ModelPackageArn, CustomerMetadataProperties=None, ModelApprovalStatus=None
+    ):
+        package = self.describe_model_package(ModelPackageArn)
+        package["CustomerMetadataProperties"].update(CustomerMetadataProperties or {})
+        if ModelApprovalStatus:
+            package["ModelApprovalStatus"] = ModelApprovalStatus
 
 
 def test_a_registered_version_loads_back_with_typed_settings_and_awaits_approval():
@@ -465,32 +469,101 @@ def test_recorded_metrics_do_not_disturb_the_settings():
     assert registry.load(1, client) == {"version": 1, "top_k": 8}
 
 
+def test_rejected_candidate_changes_only_its_lifecycle_status():
+    client = FakeRegistry()
+    registry.register({"top_k": 8}, client=client)
+
+    registry.set_approval(1, "Rejected", client)
+
+    assert client.packages[0]["ModelApprovalStatus"] == "Rejected"
+    assert registry.load(1, client)["top_k"] == 8
+
+
+def test_request_router_samples_candidate_without_conversation_stickiness(monkeypatch):
+    client = FakeRegistry()
+    registry.register({"top_k": 4}, client=client)
+    registry.register({"top_k": 9}, client=client)
+    provider = type("Provider", (), {"get": lambda self: {
+        "stable_version": 1, "candidate_version": 2, "candidate_percent": 10,
+    }})()
+
+    stable = routing.SettingsRouter(provider, client, chooser=lambda: 50).select()
+    candidate = routing.SettingsRouter(provider, client, chooser=lambda: 5).select()
+
+    assert stable.version == 1 and stable.top_k == 4
+    assert candidate.version == 2 and candidate.top_k == 9
+    assert stable.routing_role == "stable"
+    assert candidate.routing_role == "candidate"
+
+
+def test_candidate_telemetry_emits_failure_and_latency_dimensions(monkeypatch):
+    class FakeCloudWatch:
+        request = None
+
+        def put_metric_data(self, **request):
+            self.request = request
+
+    client = FakeCloudWatch()
+    monkeypatch.setenv("ARBITER_ENVIRONMENT", "prod")
+    candidate = ModelSettings(version=7, routing_role="candidate")
+
+    telemetry.publish_candidate(candidate, {
+        "outcome": "error", "error_kind": "configuration", "total_ms": 1200,
+    }, client)
+
+    names = {metric["MetricName"] for metric in client.request["MetricData"]}
+    assert names == {"Requests", "TotalLatency", "ApplicationErrors", "ConfigurationErrors"}
+    assert client.request["Namespace"] == "BGA/Model"
+    assert client.request["MetricData"][0]["Dimensions"] == [
+        {"Name": "Environment", "Value": "prod"},
+        {"Name": "ModelVersion", "Value": "7"},
+    ]
+
+
+def test_stable_requests_do_not_publish_candidate_metrics():
+    class FailIfCalled:
+        def put_metric_data(self, **request):
+            raise AssertionError("stable traffic must not publish candidate metrics")
+
+    telemetry.publish_candidate(ModelSettings(version=6, routing_role="stable"), {}, FailIfCalled())
+
+
+def test_managed_prompt_uses_registered_arn_and_variables():
+    client = FakeConverse([{"toolUse": {"input": {"answer": "No.", "used_passages": [1]}}}])
+    settings = ModelSettings(version=3, prompt_arn=(
+        "arn:aws:bedrock:us-east-1:123456789012:prompt/ABCDEFGHIJ:3"
+    ))
+
+    generate.generate("Catan", "Can I win?", [FAQ], settings=settings, client=client)
+
+    assert client.request["modelId"] == settings.prompt_arn
+    assert client.request["promptVariables"]["game_name"] == {"text": "Catan"}
+    assert FAQ["text"] in client.request["promptVariables"]["passages"]["text"]
+    assert "system" not in client.request and "toolConfig" not in client.request
+
+
 @pytest.fixture
-def version_in_use(monkeypatch):
-    """A registry holding version 1, put into use. config is restored afterwards."""
-    for name in ("MODEL_VERSION", "ANSWER_MODEL_ID", "PROMPT_VERSION", "TOP_K",
-                 "TEMPERATURE", "MAX_TOKENS"):
-        monkeypatch.setattr(config, name, getattr(config, name))
-    monkeypatch.setitem(generate.PROMPTS, "v2", {"base": "Arbiter for {game_name}.", "grounded": " G"})
+def version_in_use():
+    """A registry holding version 1, loaded as immutable request settings."""
     client = FakeRegistry()
     registry.register({"answer_model_id": "other-model", "prompt_version": "v2",
                        "temperature": 0.5, "max_tokens": 300}, client=client)
-    config.use_version(1, client)
+    return ModelSettings.from_registry(registry.load(1, client))
 
 
 def test_a_version_in_use_sets_the_model_the_prompt_and_the_sampling(version_in_use):
     client = FakeConverse([{"toolUse": {"input": {"answer": "No.", "used_passages": [1]}}}])
 
-    generate.generate("Catan", "q", [FAQ], client=client)
+    generate.generate("Catan", "q", [FAQ], settings=version_in_use, client=client)
 
     assert client.request["modelId"] == "other-model"
-    assert client.request["system"][0]["text"] == "Arbiter for Catan. G"
+    assert "Catan" in client.request["system"][0]["text"]
     assert client.request["inferenceConfig"] == {"maxTokens": 300, "temperature": 0.5}
     assert config.TOP_K == 5  # a version leaves alone what it does not set
 
 
 def test_the_log_line_names_the_version_in_use(version_in_use, fake_backend, caplog):
-    answer.answer_question("Catan", "q")
+    answer.answer_question("Catan", "q", settings=version_in_use)
 
     assert logged(caplog)[0]["model_version"] == 1
     assert logged(caplog)[0]["model_id"] == "other-model"

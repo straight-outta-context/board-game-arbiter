@@ -37,6 +37,8 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -64,15 +66,9 @@ jobs:
             -backend-config="use_lockfile=true"
           terraform apply -input=false -auto-approve
 
-      - uses: actions/setup-python@v6
-        if: env.ENVIRONMENT == 'dev'
-        with:
-          python-version: "3.12"
-
-      # Seed only the isolated evaluation index. The application continues to
-      # query rules-chunks, and prod never receives evaluation fixtures.
-      - name: Index the dev evaluation corpus
-        if: env.ENVIRONMENT == 'dev'
+      # Seed only the isolated evaluation index. The live application always
+      # queries rules-chunks, including in prod.
+      - name: Index the isolated evaluation corpus
         run: |
           TF="terraform -chdir=infra/environments/$ENVIRONMENT"
           export AWS_REGION="${{ vars.AWS_REGION }}"
@@ -83,12 +79,85 @@ jobs:
           python -m pip install -r model/requirements.txt
           python -m arbiter.index evaluation/sample_chunks.jsonl
 
-          EVAL_ENDPOINT="$($TF output -raw evaluation_api_endpoint)"
+          if [ "$ENVIRONMENT" = "dev" ]; then
+            EVAL_ENDPOINT="$($TF output -raw evaluation_api_endpoint)"
+            {
+              echo "## Dev evaluation API"
+              echo
+              echo "\`$EVAL_ENDPOINT\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Detect model-affecting changes
+        id: model_changes
+        shell: bash
+        run: |
+          if git diff --name-only HEAD^ HEAD | grep -Eq '^(model/arbiter/(config|generate|retrieve)\.py|evaluation/)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish, register, and evaluate model candidate
+        if: steps.model_changes.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TF="terraform -chdir=infra/environments/$ENVIRONMENT"
+          export AWS_REGION="${{ vars.AWS_REGION }}"
+          export PYTHONPATH="model"
+          export ARBITER_VECTOR_BUCKET="$($TF output -raw vector_bucket_name)"
+          export ARBITER_VECTOR_INDEX="$($TF output -raw evaluation_vector_index_name)"
+
+          PROMPT_JSON=$(python -m dev.prompt --name "bga-$ENVIRONMENT-rag")
+          PROMPT_ARN=$(python -c 'import json,sys; print(json.load(sys.stdin)["prompt_arn"])' <<< "$PROMPT_JSON")
+          PROMPT_SHA=$(python -c 'import json,sys; print(json.load(sys.stdin)["prompt_sha256"])' <<< "$PROMPT_JSON")
+          REGISTERED=$(python -m dev.registry register \
+            --prompt-arn "$PROMPT_ARN" \
+            --prompt-sha256 "$PROMPT_SHA" \
+            --git-commit "$GITHUB_SHA" \
+            --note "GitHub $GITHUB_REF_NAME $GITHUB_SHA")
+          VERSION=$(sed -n 's/^Registered version \([0-9][0-9]*\).*/\1/p' <<< "$REGISTERED")
+          test -n "$VERSION"
+          export ARBITER_MODEL_VERSION="$VERSION"
+          reject_failed_candidate() {
+            STATUS=$?
+            if [ "$STATUS" -ne 0 ]; then
+              python -m dev.registry reject "$VERSION" || true
+            fi
+            exit "$STATUS"
+          }
+          trap reject_failed_candidate EXIT
+
+          REPORT_MARKER=$(mktemp)
+          set +e
+          python evaluation/evaluation_harness.py --local \
+            --suite quality --suite source-injection --fail-under 0.90
+          EVAL_STATUS=$?
+          set -e
+
+          REPORT=$(find evaluation/evaluation_results -name 'rag_evaluation_*.json' \
+            -newer "$REPORT_MARKER" -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)
+          test -n "$REPORT"
+          DATA_BUCKET="$($TF output -raw data_bucket_name)"
+          REPORT_URI="s3://$DATA_BUCKET/evaluations/model-$VERSION/$(basename "$REPORT")"
+          aws s3 cp "$REPORT" "$REPORT_URI"
+          python -m dev.registry record "$VERSION" "$REPORT" --report-uri "$REPORT_URI"
+
+          if [ "$EVAL_STATUS" -ne 0 ]; then
+            exit "$EVAL_STATUS"
+          fi
+
           {
-            echo "## Dev evaluation API"
+            echo "## Model candidate"
             echo
-            echo "\`$EVAL_ENDPOINT\`"
+            echo "Registry version **$VERSION** passed evaluation and is awaiting approval."
+            echo
+            echo "Prompt: \`$PROMPT_ARN\`"
+            echo
+            echo "Report: \`$REPORT_URI\`"
           } >> "$GITHUB_STEP_SUMMARY"
+          trap - EXIT
 
       - uses: actions/setup-node@v7
         if: hashFiles('frontend/package.json') != ''
