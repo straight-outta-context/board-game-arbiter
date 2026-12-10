@@ -140,6 +140,64 @@ python evaluation/evaluation_harness.py --local \
 
 A no-retrieval answer intentionally has no citations, so cases requiring citation support will fail their citation checks. That is expected and makes the report useful as a RAG-versus-model-memory baseline rather than as a release gate.
 
+## RAGAS semantic evaluation
+
+The optional `ragas` suite uses a second Bedrock model as a judge and reports:
+
+- `faithfulness`: whether claims in the answer are supported by the retrieved excerpts;
+- `answer_relevancy`: whether the answer directly addresses the question;
+- `context_recall`: whether the retrieved excerpts contain the information needed for the reference answer.
+
+RAGAS evaluation should use Python 3.12. Some transitive scientific packages do not publish Windows wheels for Python 3.14 and will otherwise attempt a local C++ build. Create a separate environment rather than replacing the project's existing environment:
+
+```bash
+py -3.12 -m venv .venv-eval
+source .venv-eval/Scripts/activate
+python -m pip install --upgrade pip setuptools wheel
+python -m pip install -r model/requirements.txt -r evaluation/requirements.txt
+```
+
+Confirm the environment before running:
+
+```bash
+python --version
+# Python 3.12.x
+```
+
+On macOS or Linux, activate it with:
+
+```bash
+source .venv-eval/bin/activate
+```
+
+If `py -3.12` reports that no matching runtime is installed, install 64-bit Python 3.12 first and repeat the commands above. Installing Microsoft C++ Build Tools is not necessary when pip can use the Python 3.12 wheel.
+
+If a compatible environment is already active, install the additional dependencies directly:
+
+```bash
+python -m pip install -r evaluation/requirements.txt
+```
+
+Run RAGAS against the isolated dev evaluation endpoint:
+
+```bash
+python evaluation/evaluation_harness.py \
+  --endpoint "$EVAL_API_ENDPOINT" \
+  --suite ragas
+```
+
+The default Bedrock judge is Claude Haiku 4.5 and the relevancy embeddings use Titan Embed Text v2. Override the judge when needed:
+
+```bash
+python evaluation/evaluation_harness.py \
+  --endpoint "$EVAL_API_ENDPOINT" \
+  --suite ragas \
+  --judge-model-id "us.anthropic.claude-haiku-4-5-20251001-v1:0" \
+  --judge-region "us-east-1"
+```
+
+RAGAS is excluded from the default suite selection because judging makes additional billed model and embedding calls. Its default mean-score gates are 0.80 faithfulness, 0.75 answer relevancy, and 0.70 context recall. Cases opt in with `"ragas": true` and provide a `ground_truth` reference in `test_cases.json`.
+
 Run one exact scenario by its ID:
 
 ```bash
@@ -191,6 +249,8 @@ Useful options:
 --burst-size 25         concurrency level (default 25)
 --use-retrieval BOOL    true by default; pass false for the no-RAG baseline
 --no-retrieval          shorthand for --use-retrieval false
+--judge-model-id ID     Bedrock model used by the optional RAGAS judge
+--judge-region REGION   AWS region used by the RAGAS judge
 --timeout 30            per-request HTTP timeout
 --vector-bucket NAME    local-mode vector bucket override
 --vector-index NAME     local-mode vector index override

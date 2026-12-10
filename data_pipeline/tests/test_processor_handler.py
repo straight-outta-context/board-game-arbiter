@@ -34,6 +34,28 @@ def test_processes_raw_pdf_into_extracted_and_chunks(fake_s3):
     assert len(read_jsonl(fake_s3.objects["extracted/doc_test.jsonl"])) == result["extracted_block_count"]
 
 
+@pytest.mark.parametrize(
+    "raw_key,content,expected_text",
+    [
+        ("raw/doc_test.txt", b"SETUP\n\nEach player begins with two settlements.", "two settlements"),
+        (
+            "raw/doc_test.html",
+            b"<html><body><h1>Setup</h1><p>Each player begins with two settlements.</p></body></html>",
+            "two settlements",
+        ),
+    ],
+)
+def test_processes_text_and_html_documents(fake_s3, raw_key, content, expected_text):
+    fake_s3.objects[raw_key] = content
+
+    result = lambda_handler(processor_event(raw_key=raw_key), None)
+
+    assert result["extracted_block_count"] >= 1
+    assert result["chunk_count"] >= 1
+    chunks = read_jsonl(fake_s3.objects["chunks/doc_test.jsonl"])
+    assert expected_text in " ".join(chunk["text"] for chunk in chunks)
+
+
 def test_document_id_from_event_overrides_metadata(fake_s3):
     event = processor_event()
     event["metadata"]["document_id"] = "something_else"

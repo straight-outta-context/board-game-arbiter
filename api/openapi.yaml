@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Board Game Rules RAG API
   version: 1.0.0
-  description: API for asking board-game rules questions and ingesting PDF rule documents.
+  description: API for asking board-game rules questions and ingesting PDF, plain-text, and HTML rule documents.
 servers:
   - url: /v1
 paths:
