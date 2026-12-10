@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from arbiter import answer, chunks, generate, handler, index, retrieve
+from arbiter import answer, chunks, config, generate, handler, index, registry, retrieve
 from arbiter.generate import NO_RULING
 
 SAMPLE_PATH = Path(__file__).with_name("sample_chunks.jsonl")
@@ -391,3 +391,106 @@ def test_games_route_lists_games():
     reply = handler.handler({"rawPath": "/v1/games"})
 
     assert json.loads(reply["body"]) == {"games": ["Catan", "Ticket to Ride: Europe"]}
+
+
+# --- model registry ---------------------------------------------------------
+
+class FakeRegistry:
+    """Stands in for the SageMaker client: packages in one group, in memory."""
+
+    def __init__(self):
+        self.packages = []
+
+    def create_model_package(self, **kwargs):
+        arn = f"arn:aws:sagemaker:us-east-1:1:model-package/bga-rag/{len(self.packages) + 1}"
+        self.packages.append({
+            "ModelPackageArn": arn,
+            "ModelPackageVersion": len(self.packages) + 1,
+            "ModelApprovalStatus": kwargs["ModelApprovalStatus"],
+            "CustomerMetadataProperties": dict(kwargs["CustomerMetadataProperties"]),
+        })
+        return {"ModelPackageArn": arn}
+
+    def list_model_packages(self, ModelApprovalStatus=None, **kwargs):
+        newest_first = reversed(self.packages)
+        return {"ModelPackageSummaryList": [
+            p for p in newest_first
+            if ModelApprovalStatus in (None, p["ModelApprovalStatus"])
+        ]}
+
+    def describe_model_package(self, ModelPackageName):
+        return next(p for p in self.packages if p["ModelPackageArn"] == ModelPackageName)
+
+    def update_model_package(self, ModelPackageArn, CustomerMetadataProperties):
+        self.describe_model_package(ModelPackageArn)["CustomerMetadataProperties"].update(
+            CustomerMetadataProperties
+        )
+
+
+def test_a_registered_version_loads_back_with_typed_settings_and_awaits_approval():
+    client = FakeRegistry()
+
+    number = registry.register({"top_k": 8, "temperature": 0.2}, client=client)
+
+    assert number == 1
+    assert client.packages[0]["ModelApprovalStatus"] == "PendingManualApproval"
+    assert registry.load(1, client) == {"version": 1, "top_k": 8, "temperature": 0.2}
+
+
+def test_approved_means_the_newest_approved_version():
+    client = FakeRegistry()
+    for top_k in (3, 4, 5):
+        registry.register({"top_k": top_k}, client=client)
+    client.packages[0]["ModelApprovalStatus"] = "Approved"
+    client.packages[1]["ModelApprovalStatus"] = "Approved"
+
+    assert registry.load("approved", client) == {"version": 2, "top_k": 4}
+
+
+def test_a_missing_version_or_unknown_setting_is_an_error():
+    client = FakeRegistry()
+    with pytest.raises(LookupError, match="approved"):
+        registry.load("approved", client)
+    with pytest.raises(ValueError, match="top_p"):
+        registry.register({"top_p": 1}, client=client)
+
+
+def test_recorded_metrics_do_not_disturb_the_settings():
+    client = FakeRegistry()
+    registry.register({"top_k": 8}, client=client)
+
+    registry.record(1, {"eval_pass_rate": 0.9}, client)
+
+    assert client.packages[0]["CustomerMetadataProperties"] == {"top_k": "8", "eval_pass_rate": "0.9"}
+    assert registry.load(1, client) == {"version": 1, "top_k": 8}
+
+
+@pytest.fixture
+def version_in_use(monkeypatch):
+    """A registry holding version 1, put into use. config is restored afterwards."""
+    for name in ("MODEL_VERSION", "ANSWER_MODEL_ID", "PROMPT_VERSION", "TOP_K",
+                 "TEMPERATURE", "MAX_TOKENS"):
+        monkeypatch.setattr(config, name, getattr(config, name))
+    monkeypatch.setitem(generate.PROMPTS, "v2", {"base": "Arbiter for {game_name}.", "grounded": " G"})
+    client = FakeRegistry()
+    registry.register({"answer_model_id": "other-model", "prompt_version": "v2",
+                       "temperature": 0.5, "max_tokens": 300}, client=client)
+    config.use_version(1, client)
+
+
+def test_a_version_in_use_sets_the_model_the_prompt_and_the_sampling(version_in_use):
+    client = FakeConverse([{"toolUse": {"input": {"answer": "No.", "used_passages": [1]}}}])
+
+    generate.generate("Catan", "q", [FAQ], client=client)
+
+    assert client.request["modelId"] == "other-model"
+    assert client.request["system"][0]["text"] == "Arbiter for Catan. G"
+    assert client.request["inferenceConfig"] == {"maxTokens": 300, "temperature": 0.5}
+    assert config.TOP_K == 5  # a version leaves alone what it does not set
+
+
+def test_the_log_line_names_the_version_in_use(version_in_use, fake_backend, caplog):
+    answer.answer_question("Catan", "q")
+
+    assert logged(caplog)[0]["model_version"] == 1
+    assert logged(caplog)[0]["model_id"] == "other-model"

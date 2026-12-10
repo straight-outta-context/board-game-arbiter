@@ -43,6 +43,14 @@ resource "aws_s3vectors_index" "evaluation_chunks" {
   }
 }
 
+# The model registry: each version of the RAG's settings (answer model, prompt,
+# top_k) is one model package in this group. model/arbiter/registry.py reads and
+# writes it. Must match GROUP there.
+resource "aws_sagemaker_model_package_group" "rag" {
+  model_package_group_name        = "bga-rag"
+  model_package_group_description = "Board Game Arbiter RAG settings, one package per version."
+}
+
 output "vector_bucket_name" {
   description = "Set as ARBITER_VECTOR_BUCKET for the model code."
   value       = aws_s3vectors_vector_bucket.rules.vector_bucket_name

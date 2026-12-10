@@ -103,6 +103,18 @@ data "aws_iam_policy_document" "model_eng" {
     ]
     resources = [local.vector_bucket_arn, "${local.vector_bucket_arn}/index/*"]
   }
+
+  # Adding a model version and writing evaluation results onto it. Read-only access
+  # already covers listing and describing versions. Approving one uses the same
+  # UpdateModelPackage action.
+  statement {
+    sid     = "RegisterAndScoreModelVersions"
+    actions = ["sagemaker:CreateModelPackage", "sagemaker:UpdateModelPackage"]
+    resources = [
+      "arn:aws:sagemaker:${var.region}:${local.dev_account_id}:model-package-group/bga-rag",
+      "arn:aws:sagemaker:${var.region}:${local.dev_account_id}:model-package/bga-rag/*",
+    ]
+  }
 }
 
 # The data engineer uploads rulebooks and their extracted text and chunks to the data
