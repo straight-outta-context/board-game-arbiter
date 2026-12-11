@@ -7,7 +7,7 @@ A change is done when every doc that describes the code you touched still matche
 - infra/ and .github/workflows/: infra/README.md
 - model/: model/README.md
 - data_pipeline/: data_pipeline/README.md
-- api/: api/openapi.yaml and api/gateway/README.md
+- api/: api/openapi.yaml and api/README.md
 - frontend/: frontend/README.md
 - evaluation/: evaluation/README.md
 

@@ -1,8 +1,8 @@
 # Data pipeline: the bucket that holds uploaded rulebooks and what is made from them,
 # the processor and indexer Lambdas, and the state machine that runs them in order.
 #
-#   POST /v1/documents -> raw/<id>.pdf -> StartExecution
-#     1. ProcessDocument: raw/<id>.pdf -> extracted/<id>.jsonl + chunks/<id>.jsonl
+#   POST /v1/documents -> raw/<id>.<ext> -> StartExecution
+#     1. ProcessDocument: raw/<id>.<ext> -> extracted/<id>.jsonl + chunks/<id>.jsonl
 #     2. IndexChunks:     chunks/<id>.jsonl -> embeddings in the S3 Vectors index
 #
 # Both Lambdas share one ZIP built by data_pipeline/build_lambda.py. Run that script

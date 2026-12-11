@@ -6,13 +6,13 @@ The bucket holds originals and generated artifacts directly under `raw/`, `extra
 
 The processor Lambda, indexer Lambda, state machine and their IAM roles are in `infra/modules/app/data_pipeline.tf`. Each upload runs:
 
-    POST /v1/documents -> raw/<id>.pdf -> StartExecution on bga-<env>-ingestion
-      1. ProcessDocument (processor Lambda): raw/<id>.pdf -> extracted/<id>.jsonl, chunks/<id>.jsonl
+    POST /v1/documents -> raw/<id>.<ext> -> StartExecution on bga-<env>-ingestion
+      1. ProcessDocument (processor Lambda): raw/<id>.<ext> -> extracted/<id>.jsonl, chunks/<id>.jsonl
       2. IndexChunks (indexer Lambda): chunks/<id>.jsonl -> S3 Vectors index, via model/arbiter/index.py
 
 Each step retries Lambda service errors three times. Any other error ends the run in `IngestionFailed`, with the error and cause visible in the Step Functions console. The execution is named after the `document_id`.
 
-The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
+Uploads can be PDF, plain text (.txt), or HTML (.html or .htm) files. The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
 
 ## Connect the API to the processor
 
