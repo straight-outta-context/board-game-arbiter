@@ -81,7 +81,7 @@ What to know:
 
 ## Run the tests
 
-No AWS access needed.
+No AWS access needed. From the repository root:
 
 ```
 pip install -r model/requirements-dev.txt
@@ -100,9 +100,19 @@ aws configure sso          # access portal URL from the team, role bga-model-eng
 aws sso login --profile bga-model-eng
 ```
 
-Then, in PowerShell, from the `model/` folder:
+Then, from the `model/` folder, in bash:
 
+```bash
+export AWS_PROFILE="bga-model-eng"
+export ARBITER_VECTOR_BUCKET="bga-dev-vectors"
+export ARBITER_EXPOSE_ERRORS="true"
+python -m dev.ask "Catan" "Can a player win during the special building phase?"
+python -m dev.local_api
 ```
+
+In PowerShell:
+
+```powershell
 $env:AWS_PROFILE = "bga-model-eng"
 $env:ARBITER_VECTOR_BUCKET = "bga-dev-vectors"
 $env:ARBITER_EXPOSE_ERRORS = "true"
@@ -126,8 +136,10 @@ Open `http://localhost:5173` and enter `http://localhost:8000` as the API Gatewa
 list loads, and each question prints a log line in the `dev.local_api` terminal.
 
 - **"I couldn't find a ruling" for everything:** the index has no chunks for that game. Set
-  `$env:ARBITER_VECTOR_INDEX = "rules-chunks-evaluation"` (the index the deploy seeds with test
-  rules) and restart `dev.local_api`.
+  `ARBITER_VECTOR_INDEX` to `rules-chunks-evaluation` (the index the deploy seeds with test
+  rules) and restart `dev.local_api`. In bash that is
+  `export ARBITER_VECTOR_INDEX="rules-chunks-evaluation"`, and in PowerShell
+  `$env:ARBITER_VECTOR_INDEX = "rules-chunks-evaluation"`.
 - **Uploads fail locally (HTTP 500):** the upload handler needs the real raw bucket and
   pipeline. Test uploads against the deployed dev API, which accepts requests from `localhost:5173`.
 - **Sample or test chunks** go in `rules-chunks-evaluation`, never `rules-chunks`, which the app reads.
@@ -147,11 +159,17 @@ one model package per version. Run these from the `model/` folder, signed in as 
    python -m dev.registry register --top-k 8 --note "wider retrieval"
    ```
    It prints the new version number. The version waits for approval.
-2. **Evaluate it** against the evaluation index. The report records the version and its settings.
+2. **Evaluate it** against the evaluation index. The report records the version and its settings, and `--output-dir` saves it in `evaluation/evaluation_results/`, where step 3 reads it. In bash:
+   ```bash
+   export ARBITER_MODEL_VERSION="2"
+   export ARBITER_VECTOR_INDEX="rules-chunks-evaluation"
+   python ../evaluation/evaluation_harness.py --local --output-dir ../evaluation/evaluation_results
    ```
+   In PowerShell:
+   ```powershell
    $env:ARBITER_MODEL_VERSION = "2"
    $env:ARBITER_VECTOR_INDEX = "rules-chunks-evaluation"
-   python ../evaluation/evaluation_harness.py --local
+   python ../evaluation/evaluation_harness.py --local --output-dir ../evaluation/evaluation_results
    ```
 3. **Record the result** on the version, so the registry shows settings and scores together.
    ```

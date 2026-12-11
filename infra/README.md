@@ -1,3 +1,5 @@
+This folder sets up and tears down everything on AWS: the Organization with its dev and prod accounts, team sign-ins, the budget, GitHub's access to AWS, and the Terraform for each environment. The platform engineer owns it, except for each service's file in modules/app/, which belongs to the role that owns that service.
+
 # First-Time Setup
 
 1. Create an AWS account at https://aws.amazon.com and sign in as the root user. Creating an Organization in step 4 moves the account to the Paid plan, and any Free plan credits are lost. If you have credits you want to use, use them before step 4.
@@ -33,6 +35,7 @@
     - On GitHub, it makes dev the default branch, adds the dev and prod environments with the values the workflows need, and adds the branch rules for main and dev.
     - It saves your answers in infra/org/terraform.tfvars and infra/access/terraform.tfvars, which git ignores. Later runs use those files instead of asking again. To change something, such as adding a teammate, edit the file and run ./setup.sh again. Anyone you remove from team_members loses their sign-in.
     - To change a role's permissions, edit infra/org/identity_center.tf and run ./setup.sh again.
+    - setup.sh is a bash script. On Windows, run it in WSL (Windows Subsystem for Linux), with the AWS CLI, Terraform, and the GitHub CLI installed there.
 18. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
 
 # Tear Down
@@ -41,6 +44,7 @@
     - If it finds resources in dev or prod that Terraform did not make, it stops and lists them. Closing an account does not always stop their charges, so delete them by hand and run it again.
     - Closed accounts stay in your Organization as suspended for 90 days, and you can reopen one in that time by signing in as its root user. After that, AWS removes them for good.
     - The leftover check only finds resources with tags, so look at Billing in the console a day later to make sure nothing is still costing money.
+    - full-teardown.sh is a bash script, like setup.sh. On Windows, run it in WSL.
 2. To rebuild after a full tear down, run `./setup.sh` again. Give it new email addresses for the dev and prod accounts, such as name+bga-dev2@gmail.com, because a closed account's email can never be used again. The new accounts get new IDs, so update them in GitHub before running the deploy workflows.
 
 # Decision Log
