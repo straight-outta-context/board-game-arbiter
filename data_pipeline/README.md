@@ -65,19 +65,11 @@ The `IndexChunks` step indexes each document automatically. `lambda_handlers/ind
     python -m pip install -r requirements.txt
     python -m arbiter.index s3://<bucket>/chunks/
 
-### Unknown games (TODO: decide)
+### Unknown games
 
-The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`). The upload still lands in `raw/` and gets chunked, but the run fails at `IndexChunks`, so the document never becomes searchable.
+The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`), so add a game there before uploading its rules. How the pipeline should handle unknown games is an open question in [issue #14](https://github.com/straight-outta-context/board-game-arbiter/issues/14).
 
-The API doesn't accept a `game_id` yet. It builds one by slugifying `game_name` (see `_slug` in `api/gateway/src/handlers/documents.py`). That works for simple names like "Catan", but "Ticket to Ride: Europe" becomes `ticket-to-ride-europe` only by luck of the punctuation, and a slightly different spelling makes a new, unknown id.
-
-Options to discuss:
-
-- **Manual:** keep `games.json` as the list of supported games. Add a game there and redeploy before uploading its rules. The API could reject unknown games with a 400 up front, instead of failing later in the pipeline.
-- **API sends a `game_id`:** add an optional `game_id` field to the upload metadata, and check it, or the slugified `game_name`, against `games.json`.
-- **Automatic:** move the game list out of the code into something the pipeline can write to, such as a DynamoDB table or an S3 JSON file. A new game then gets registered on its first upload. This touches the model code (`config.GAMES`) and `GET /v1/games`, so it needs Boston and Cameron.
-
-The API also returns `202 processing` without a way to check status later. A status endpoint could read the execution named after the `document_id`.
+There is no way yet to check an upload's status after `POST /v1/documents` returns `202 processing`. That is [issue #15](https://github.com/straight-outta-context/board-game-arbiter/issues/15).
 
 ## Build the Lambda package
 
