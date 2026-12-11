@@ -28,23 +28,23 @@ This folder sets up and tears down everything on AWS: the Organization with its 
 14. Check that it worked with `aws sts get-caller-identity --profile bga-admin`. It should print your management account ID. When your sign-in expires later, run `aws sso login --profile bga-admin`.
 15. Sign out of the root user. From here on, sign in through the access portal.
 16. Make sure the GitHub repository has its first commit on main and a dev branch. If the repository is empty, push your code with `git push origin main`, then create dev from it with `git push origin main:dev`.
-17. From the infra folder, run `./setup.sh`. It asks a few questions, creates the S3 bucket that holds the Terraform state, runs the org and access folders, and then sets up the GitHub repository. Each folder shows what it will create and waits for you to type yes.
+17. From the infra folder, run `./setup.sh` in bash, or `.\setup.ps1` in PowerShell. It asks a few questions, creates the S3 bucket that holds the Terraform state, runs the org and access folders, and then sets up the GitHub repository. Each folder shows what it will create and waits for you to type yes.
     - It asks for an email address for the dev account and one for the prod account. AWS needs a different email address for every account, but you do not need new inboxes. Gmail, Outlook, and many other email services ignore anything after a plus sign in the first part of an address, so mail sent to name+bga-dev@gmail.com arrives in the inbox for name@gmail.com. AWS still treats it as a separate address.
     - It asks for each teammate's username, email, name, and role in turn. Leave the username empty when you are done.
     - Creating the dev and prod accounts can take a few minutes.
     - On GitHub, it makes dev the default branch, adds the dev and prod environments with the values the workflows need, and adds the branch rules for main and dev.
     - It saves your answers in infra/org/terraform.tfvars and infra/access/terraform.tfvars, which git ignores. Later runs use those files instead of asking again. To change something, such as adding a teammate, edit the file and run ./setup.sh again. Anyone you remove from team_members loses their sign-in.
     - To change a role's permissions, edit infra/org/identity_center.tf and run ./setup.sh again.
-    - setup.sh is a bash script. On Windows, run it in WSL (Windows Subsystem for Linux), with the AWS CLI, Terraform, and the GitHub CLI installed there.
+    - setup.ps1 does the same thing as setup.sh, so wherever this README says setup.sh, PowerShell users can run setup.ps1. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead.
 18. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
 
 # Tear Down
 
-1. To undo everything setup.sh and the workflows created, sign in with `aws sso login --profile bga-admin` and run `./full-teardown.sh` from the infra folder. Type your management account ID when it asks. It removes the GitHub repository settings that setup.sh added, destroys everything in prod and dev, removes the GitHub deploy roles, deletes your teammates' sign-ins and the budget, closes the dev and prod accounts, deletes the state bucket, and deletes the answers setup.sh saved. Only what you made by hand in First-Time Setup is left, and none of it costs money.
+1. To undo everything setup.sh and the workflows created, sign in with `aws sso login --profile bga-admin` and run `./full-teardown.sh` in bash, or `.\full-teardown.ps1` in PowerShell, from the infra folder. Type your management account ID when it asks. It removes the GitHub repository settings that setup.sh added, destroys everything in prod and dev, removes the GitHub deploy roles, deletes your teammates' sign-ins and the budget, closes the dev and prod accounts, deletes the state bucket, and deletes the answers setup.sh saved. Only what you made by hand in First-Time Setup is left, and none of it costs money.
     - If it finds resources in dev or prod that Terraform did not make, it stops and lists them. Closing an account does not always stop their charges, so delete them by hand and run it again.
     - Closed accounts stay in your Organization as suspended for 90 days, and you can reopen one in that time by signing in as its root user. After that, AWS removes them for good.
     - The leftover check only finds resources with tags, so look at Billing in the console a day later to make sure nothing is still costing money.
-    - full-teardown.sh is a bash script, like setup.sh. On Windows, run it in WSL.
+    - full-teardown.ps1 does the same thing as full-teardown.sh. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\full-teardown.ps1` instead.
 2. To rebuild after a full tear down, run `./setup.sh` again. Give it new email addresses for the dev and prod accounts, such as name+bga-dev2@gmail.com, because a closed account's email can never be used again. The new accounts get new IDs, so update them in GitHub before running the deploy workflows.
 
 # Decision Log
@@ -76,3 +76,4 @@ This folder sets up and tears down everything on AWS: the Organization with its 
 25. The website uses Amplify's free amplifyapp.com address instead of a custom domain. It costs nothing, but the address changes when an environment is torn down and rebuilt.
 26. Browsers may only call the API from the environment's own Amplify site. Dev also allows localhost, so the frontend can run locally against dev. This only limits browsers, so scripts such as the evaluation runner still work.
 27. The dev website has no password. A password on the site would not protect the API, and it would add a secret to manage.
+28. setup.sh and full-teardown.sh each have a PowerShell version, setup.ps1 and full-teardown.ps1, so the platform engineer can set up or tear down from macOS, Linux, or Windows without extra tools. Each pair must do the same thing, so a change to one script goes into the other in the same commit.
