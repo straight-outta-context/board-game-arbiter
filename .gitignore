@@ -1,6 +1,27 @@
+# Python
 .venv/
+.venv-eval
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
-.venv-eval
+*.egg-info/
+
+# Reports a BYU pytest plugin writes after every test run
+*_results.html
+
+# Data pipeline: the Lambda ZIP that build_lambda.py makes
+data_pipeline/build/
+
+# Frontend
+node_modules/
+frontend/dist/
+.env.local
+
+# Terraform: providers, state, plans, crash logs, and the answers setup.sh saves
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+crash.log

@@ -66,7 +66,7 @@
 19. Team members may experiment in the dev console, but anything that needs to last goes into Terraform. Dev can be torn down at any time.
 20. Deploys and tear downs for the same environment wait in line instead of running at the same time, so two pushes close together do not collide.
 21. Repository settings, such as branch rules, environments, and variables, are set with gh commands in setup.sh instead of Terraform, so no tear down can ever delete a branch or the repository.
-22. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build. Each service gets its own file in that folder, so dev and prod always match.
+22. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build, so dev and prod always match. Each service gets its own file in that folder. A service that is built more than once gets its own subfolder instead, like the API in api/, which is built once for the app and again in dev as the evaluation API.
 23. Every Terraform variable a team member adds needs a default value, and every S3 bucket needs force_destroy = true. Tear downs only pass in the region and account, and a bucket with files in it cannot be deleted otherwise.
 24. The website is hosted on AWS Amplify, with one Amplify app in each environment. Amplify is not connected to GitHub. The deploy workflow builds the site and uploads it after Terraform runs, so no GitHub token is stored in AWS and the site never goes out before the API it calls.
 25. The website uses Amplify's free amplifyapp.com address instead of a custom domain. It costs nothing, but the address changes when an environment is torn down and rebuilt.
