@@ -53,7 +53,9 @@ Write in plain language and full sentences. In deliverables/, explain each machi
 
 The team uses both bash and PowerShell, so write every command in a doc for both. When a command works the same in both shells, write it once, on one line. When it differs, such as setting a variable or copying a file, give a bash version and a PowerShell version, each labeled. Write test commands to run from the repository root, the same way the deploy workflow runs them.
 
-Each folder has an owner. infra/ and .github/ belong to the platform engineer, except that each service's file in infra/modules/app/ belongs to the role that owns that service. model/ belongs to the model engineer. data_pipeline/ belongs to the data engineer. frontend/, api/, and evaluation/ belong to the frontend engineer. When a change reaches into another role's folder, keep it small and say so in the pull request so that person can review it.
+infra/setup.sh and infra/setup.ps1 do the same thing, and so do infra/full-teardown.sh and infra/full-teardown.ps1. Change both versions of a script in the same commit.
+
+Each folder has an owner. infra/ and .github/ belong to the platform engineer, except that each service's file in infra/modules/app/ belongs to the role that owns that service. model/ belongs to the model engineer. data_pipeline/ belongs to the data engineer. frontend/, api/, and evaluation/ belong to the frontend engineer. When a change reaches into another role's folder, say so in the pull request so that person can review it.
 
 The dev branch is for the dev environment, and the main branch is for the prod environment. Commit only to feature branches, never directly to dev or main. Make every change on a feature branch and open a pull request to merge it into dev, which deploys it to the dev account. To release to production, open a pull request from dev into main, which deploys it to the prod account.
 
