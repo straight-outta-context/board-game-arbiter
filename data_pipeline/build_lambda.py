@@ -47,7 +47,7 @@ def main() -> None:
         check=True,
     )
     shutil.copytree(
-        ROOT / "src" / "board_game_arbiter_ingest",
+        PIPELINE_DIR / "src" / "board_game_arbiter_ingest",
         PACKAGE_DIR / "board_game_arbiter_ingest",
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),

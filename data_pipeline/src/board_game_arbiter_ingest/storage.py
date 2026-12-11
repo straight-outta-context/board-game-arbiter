@@ -43,7 +43,7 @@ def upload_artifacts(paths: dict[str, Path], *, include_raw: bool = True) -> Non
     try:
         import boto3
     except ImportError as exc:
-        raise RuntimeError("Install optional AWS dependencies with: pip install -r requirements-aws.txt") from exc
+        raise RuntimeError("Install optional AWS dependencies with: pip install -e 'data_pipeline[aws]'") from exc
 
     prefix = os.environ.get("BGA_S3_PREFIX", "").strip("/")
     client = boto3.client("s3")

@@ -12,7 +12,7 @@ from .storage import upload_artifacts
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Process only approved, manifest-listed sources.")
-    parser.add_argument("--manifest", type=Path, default=Path("manifests/catan.json"))
+    parser.add_argument("--manifest", type=Path, default=Path("data_pipeline/manifests/catan.json"))
     parser.add_argument("--output", type=Path, default=Path("data"))
     parser.add_argument("--source-id", help="Process one source ID; by default process all approved entries.")
     parser.add_argument(
