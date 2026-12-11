@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 # The same packages the Lambda ZIP contains: the ingest code, the handlers and the model.
-for path in (ROOT / "src", ROOT / "data_pipeline", ROOT / "model"):
+for path in (ROOT / "data_pipeline" / "src", ROOT / "data_pipeline", ROOT / "model"):
     sys.path.insert(0, str(path))
 
 # processor_handler creates its boto3 client on import, which needs a region.

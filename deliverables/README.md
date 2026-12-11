@@ -1,0 +1,11 @@
+- Create an end-to-end system that incorporates data ingestion through model monitoring.
+- Use Pipeline services for core processing: Data Preparation, Training, Evaluation, and Deployment.
+- Incorporate Model Registry, Feature Store (or Vector Database), Model Monitoring, API Gateway
+- Use multiple AWS Accounts to segregate dev and prod systems
+- Describe how system architecture would scale to support many users. (Document how you would change the architecture. You do not have to implement.)
+- Show incorporation of at least one “unique” service/approach that extends class experience.
+- Create a demonstration with a simple application and UI. Use for part of the final presentation.
+- Create a 2-5 min video explaining your system to a CS student not in Machine Learning.
+- Submit Architecture, Price Estimate
+- Code (well documented) as a link to public GitHub, or a zipfile
+- Video, Abstract (½ page)

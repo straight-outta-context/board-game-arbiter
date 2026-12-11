@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 
-PATH = Path(__file__).with_name("evaluation_harness.py")
+PATH = Path(__file__).resolve().parents[1] / "evaluation_harness.py"
 SPEC = importlib.util.spec_from_file_location("evaluation_harness", PATH)
 HARNESS = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader

@@ -1,18 +1,18 @@
 # Data ingestion
 
-The data bucket is defined in infra/modules/app/data_ingestion.tf, alongside the model storage in model.tf. This contribution owns the S3 bucket and its storage settings. The dev and prod stacks use readable defaults board-game-arbiter-data-dev and board-game-arbiter-data-prod. To handle an S3 global-name collision, set the root Terraform variable data_bucket_name in that environment's tfvars.
+The data bucket is defined in infra/modules/app/data_pipeline.tf, along with the rest of the pipeline. This contribution owns the S3 bucket and its storage settings. The dev and prod stacks use readable defaults board-game-arbiter-data-dev and board-game-arbiter-data-prod. To handle an S3 global-name collision, set the root Terraform variable data_bucket_name in that environment's tfvars.
 
 The bucket holds originals and generated artifacts directly under `raw/`, `extracted/`, and `chunks/`. The API uploads each original to `raw/` and starts the processing workflow. The processor reads from `raw/` and writes extracted text and chunk JSONL to the other two prefixes.
 
 The processor Lambda, indexer Lambda, state machine and their IAM roles are in `infra/modules/app/data_pipeline.tf`. Each upload runs:
 
-    POST /v1/documents -> raw/<id>.pdf -> StartExecution on bga-<env>-ingestion
-      1. ProcessDocument (processor Lambda): raw/<id>.pdf -> extracted/<id>.jsonl, chunks/<id>.jsonl
+    POST /v1/documents -> raw/<id>.<ext> -> StartExecution on bga-<env>-ingestion
+      1. ProcessDocument (processor Lambda): raw/<id>.<ext> -> extracted/<id>.jsonl, chunks/<id>.jsonl
       2. IndexChunks (indexer Lambda): chunks/<id>.jsonl -> S3 Vectors index, via model/arbiter/index.py
 
 Each step retries Lambda service errors three times. Any other error ends the run in `IngestionFailed`, with the error and cause visible in the Step Functions console. The execution is named after the `document_id`.
 
-The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
+Uploads can be PDF, plain text (.txt), or HTML (.html or .htm) files. The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
 
 ## Connect the API to the processor
 
@@ -65,19 +65,11 @@ The `IndexChunks` step indexes each document automatically. `lambda_handlers/ind
     python -m pip install -r requirements.txt
     python -m arbiter.index s3://<bucket>/chunks/
 
-### Unknown games (TODO: decide)
+### Unknown games
 
-The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`). The upload still lands in `raw/` and gets chunked, but the run fails at `IndexChunks`, so the document never becomes searchable.
+The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`), so add a game there before uploading its rules. How the pipeline should handle unknown games is an open question in [issue #14](https://github.com/straight-outta-context/board-game-arbiter/issues/14).
 
-The API doesn't accept a `game_id` yet. It builds one by slugifying `game_name` (see `_slug` in `api/gateway/src/handlers/documents.py`). That works for simple names like "Catan", but "Ticket to Ride: Europe" becomes `ticket-to-ride-europe` only by luck of the punctuation, and a slightly different spelling makes a new, unknown id.
-
-Options to discuss:
-
-- **Manual:** keep `games.json` as the list of supported games. Add a game there and redeploy before uploading its rules. The API could reject unknown games with a 400 up front, instead of failing later in the pipeline.
-- **API sends a `game_id`:** add an optional `game_id` field to the upload metadata, and check it, or the slugified `game_name`, against `games.json`.
-- **Automatic:** move the game list out of the code into something the pipeline can write to, such as a DynamoDB table or an S3 JSON file. A new game then gets registered on its first upload. This touches the model code (`config.GAMES`) and `GET /v1/games`, so it needs Boston and Cameron.
-
-The API also returns `202 processing` without a way to check status later. A status endpoint could read the execution named after the `document_id`.
+There is no way yet to check an upload's status after `POST /v1/documents` returns `202 processing`. That is [issue #15](https://github.com/straight-outta-context/board-game-arbiter/issues/15).
 
 ## Build the Lambda package
 
