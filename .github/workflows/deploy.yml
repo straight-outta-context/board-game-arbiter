@@ -90,9 +90,10 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # Compares every commit the push brought in, not only the last one. A run started
-      # by hand, or a push with no earlier commit to compare against, always evaluates.
-      - name: Detect model-affecting changes
+      # Compares every commit the push brought in, not only the last one. Frontend-only
+      # pushes skip model release; any change outside frontend runs it. A run started by
+      # hand, or a push with no earlier commit to compare against, always evaluates.
+      - name: Detect non-frontend changes
         id: model_changes
         shell: bash
         env:
@@ -100,10 +101,13 @@ jobs:
         run: |
           if [ -z "$PUSH_START" ] || ! git cat-file -e "$PUSH_START^{commit}" 2>/dev/null; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$PUSH_START" HEAD | grep -Eq '^(model/arbiter/|model/requirements\.txt$|evaluation/)'; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+            NON_FRONTEND_CHANGES=$(git diff --name-only "$PUSH_START" HEAD | grep -Ev '^frontend/' || true)
+            if [ -n "$NON_FRONTEND_CHANGES" ]; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
       - name: Publish, register, and evaluate model candidate
