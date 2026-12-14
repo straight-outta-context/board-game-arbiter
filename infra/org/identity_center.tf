@@ -115,6 +115,29 @@ data "aws_iam_policy_document" "model_eng" {
       "arn:aws:sagemaker:${var.region}:${local.dev_account_id}:model-package/bga-rag/*",
     ]
   }
+
+  # Running a model version whose prompt is stored in Bedrock Prompt Management, for
+  # example when evaluating it locally. The deploy workflow publishes the prompts.
+  statement {
+    sid       = "RunStoredPrompts"
+    actions   = ["bedrock:RenderPrompt"]
+    resources = ["arn:aws:bedrock:${var.region}:${local.dev_account_id}:prompt/*"]
+  }
+
+  # Reading and changing which model versions the dev API serves, with dev.routing.
+  statement {
+    sid = "ChangeModelRoutingInDev"
+    actions = [
+      "appconfig:StartConfigurationSession",
+      "appconfig:GetLatestConfiguration",
+      "appconfig:CreateHostedConfigurationVersion",
+      "appconfig:StartDeployment",
+    ]
+    resources = [
+      "arn:aws:appconfig:${var.region}:${local.dev_account_id}:application/*",
+      "arn:aws:appconfig:${var.region}:${local.dev_account_id}:deploymentstrategy/*",
+    ]
+  }
 }
 
 # The data engineer uploads rulebooks and their extracted text and chunks to the data
