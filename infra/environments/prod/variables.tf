@@ -26,3 +26,16 @@ variable "data_bucket_cors_allowed_origins" {
   type        = list(string)
   default     = ["http://localhost:3000", "http://localhost:5173"]
 }
+
+variable "alert_email" {
+  description = "Email address for alarm notifications. The deploy workflow sets it from the ALERT_EMAIL GitHub secret."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly AWS budget, used by the daily spend alarm. The deploy workflow sets it from the MONTHLY_BUDGET_USD GitHub variable."
+  type        = number
+  default     = 100
+}

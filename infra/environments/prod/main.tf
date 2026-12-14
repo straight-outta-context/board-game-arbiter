@@ -8,4 +8,6 @@ module "app" {
   environment                      = local.environment
   data_bucket_name                 = var.data_bucket_name
   data_bucket_cors_allowed_origins = var.data_bucket_cors_allowed_origins
+  alert_email                      = var.alert_email
+  monthly_budget_usd               = var.monthly_budget_usd
 }

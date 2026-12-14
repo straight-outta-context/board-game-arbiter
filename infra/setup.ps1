@@ -232,6 +232,13 @@ github_repo = "$GITHUB_REPO"
   Invoke-Checked { gh variable set TF_STATE_BUCKET --repo $REPO --body $BUCKET } | Out-Null
   Invoke-Checked { gh variable set PLATFORM_ENGINEER --repo $REPO --body $LOGIN } | Out-Null
 
+  # Alarm emails go to the budget alert address, and the daily spend alarm follows the
+  # monthly budget. The email is a secret so the public deploy logs never show it.
+  $ALERT_EMAIL = (Select-String -Path $ORG_ANSWERS -Pattern '^budget_alert_email\s*=\s*"(.*)"$').Matches[0].Groups[1].Value
+  $BUDGET_USD = (Select-String -Path $ORG_ANSWERS -Pattern '^budget_limit_usd\s*=\s*([0-9.]+)').Matches[0].Groups[1].Value
+  Invoke-Checked { gh secret set ALERT_EMAIL --repo $REPO --body $ALERT_EMAIL } | Out-Null
+  Invoke-Checked { gh variable set MONTHLY_BUDGET_USD --repo $REPO --body $BUDGET_USD } | Out-Null
+
   # One GitHub environment for each AWS environment. Each only accepts deploys from its
   # own branch.
   foreach ($ENV_NAME in @('dev', 'prod')) {

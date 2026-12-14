@@ -33,10 +33,12 @@ This folder sets up and tears down everything on AWS: the Organization with its 
     - It asks for each teammate's username, email, name, and role in turn. Leave the username empty when you are done.
     - Creating the dev and prod accounts can take a few minutes.
     - On GitHub, it makes dev the default branch, adds the dev and prod environments with the values the workflows need, and adds the branch rules for main and dev.
+    - It also saves the budget alert email as the ALERT_EMAIL secret and the monthly budget as the MONTHLY_BUDGET_USD variable, so alarm emails go to the same address and the daily spend alarm follows the budget. If you change either answer, run ./setup.sh again.
     - It saves your answers in infra/org/terraform.tfvars and infra/access/terraform.tfvars, which git ignores. Later runs use those files instead of asking again. To change something, such as adding a teammate, edit the file and run ./setup.sh again. Anyone you remove from team_members loses their sign-in.
     - To change a role's permissions, edit infra/org/identity_center.tf and run ./setup.sh again.
     - setup.ps1 does the same thing as setup.sh, so wherever this README says setup.sh, PowerShell users can run setup.ps1. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead.
-18. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
+18. After the first deploy to each environment, AWS emails the alert address a subscription confirmation. Click the link in it, or alarm emails will not arrive. Each rebuild after a tear down sends a new one.
+19. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
 
 # Tear Down
 
@@ -78,3 +80,4 @@ This folder sets up and tears down everything on AWS: the Organization with its 
 27. The dev website has no password. A password on the site would not protect the API, and it would add a secret to manage.
 28. setup.sh and full-teardown.sh each have a PowerShell version, setup.ps1 and full-teardown.ps1, so the platform engineer can set up or tear down from macOS, Linux, or Windows without extra tools. Each pair must do the same thing, so a change to one script goes into the other in the same commit.
 29. The tests live in one workflow, tests.yml. Pull requests into dev and main run it, so a failing test shows up before a merge, and the deploy workflow runs it as its first job. Keeping the test list in one file means the two can never disagree about what gets tested.
+30. Each environment has a CloudWatch dashboard and alarms, defined in infra/modules/app/monitoring.tf. The dashboard has five sections, infrastructure, pipeline, model, application, and business, and every alarm has a widget in its section. Alarms email the budget alert address through one SNS topic per environment, in both dev and prod, so the platform engineer sees them working even while prod gets little traffic. The email reaches Terraform as a GitHub secret because the repo and its deploy logs are public.
