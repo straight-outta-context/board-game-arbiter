@@ -37,7 +37,7 @@ def retrieve(query, game_id, top_k=None, bedrock=None, vectors=None):
         vectorBucketName=config.VECTOR_BUCKET,
         indexName=config.VECTOR_INDEX,
         queryVector={"float32": embed(query, bedrock)},
-        topK=top_k or config.TOP_K,
+        topK=config.TOP_K if top_k is None else top_k,
         filter={"game_id": {"$eq": game_id}},
         returnMetadata=True,
         returnDistance=True,

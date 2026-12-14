@@ -64,3 +64,18 @@ variable "state_machine_arn" {
   description = "Ingestion state machine started after each document upload."
   type        = string
 }
+
+variable "appconfig_application_id" {
+  type        = string
+  description = "AppConfig application containing model routing."
+}
+
+variable "appconfig_environment_id" {
+  type        = string
+  description = "AppConfig environment containing model routing."
+}
+
+variable "appconfig_profile_id" {
+  type        = string
+  description = "AppConfig profile containing model routing."
+}

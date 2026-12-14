@@ -463,15 +463,16 @@ def summarize(case_results: list[CaseResult]) -> dict[str, Any]:
 def model_settings() -> dict[str, Any]:
     """Which model version and settings a local run used, so reports can be compared."""
     sys.path.insert(0, str(MODEL_ROOT))
-    from arbiter import config
+    from arbiter import routing
 
+    settings = routing.select_settings()
     return {
-        "model_version": config.MODEL_VERSION,
-        "answer_model_id": config.ANSWER_MODEL_ID,
-        "prompt_version": config.PROMPT_VERSION,
-        "top_k": config.TOP_K,
-        "temperature": config.TEMPERATURE,
-        "max_tokens": config.MAX_TOKENS,
+        "model_version": settings.version,
+        "answer_model_id": settings.answer_model_id,
+        "prompt_version": settings.prompt_arn or settings.prompt_version,
+        "top_k": settings.top_k,
+        "temperature": settings.temperature,
+        "max_tokens": settings.max_tokens,
     }
 
 

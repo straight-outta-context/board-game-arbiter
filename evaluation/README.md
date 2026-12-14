@@ -17,7 +17,7 @@ Install the model dependencies and index the intended corpus as described in `mo
 
 ## Keep the test corpus separate
 
-Terraform creates an index named `rules-chunks-evaluation` in the same vector bucket as the application index when `environment` is `local` or `dev`. Production does not receive it. This prevents sample and adversarial evaluation passages from being returned to application users.
+Terraform creates an index named `rules-chunks-evaluation` in the same vector bucket as the application index in both dev and prod. It remains isolated from `rules-chunks`; the live application never queries it, and prod exposes no evaluation API.
 
 After applying the development Terraform, load the included test corpus into that index:
 
@@ -30,7 +30,7 @@ export PYTHONPATH="model"
 python -m arbiter.index evaluation/sample_chunks.jsonl
 ```
 
-The repository's deploy workflow performs this seeding automatically after every successful `dev` Terraform apply. It reads `vector_bucket_name` and `evaluation_vector_index_name` from Terraform rather than hard-coding an account or bucket. Repeated deployments safely replace vectors with the same `chunk_id`. Production skips both creation and seeding of the evaluation index.
+The repository's deploy workflow performs this seeding automatically after every successful `dev` or `main` Terraform apply. It reads `vector_bucket_name` and `evaluation_vector_index_name` from Terraform rather than hard-coding an account or bucket. Repeated deployments safely replace vectors with the same `chunk_id`.
 
 Then select the evaluation index explicitly when running local tests:
 

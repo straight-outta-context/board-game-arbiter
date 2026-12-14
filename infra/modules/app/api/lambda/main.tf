@@ -37,6 +37,7 @@ data "aws_iam_policy_document" "assume_role" {
       identifiers = ["lambda.amazonaws.com"]
     }
   }
+
 }
 
 resource "aws_iam_role" "this" {
@@ -52,9 +53,16 @@ resource "aws_iam_role_policy_attachment" "logs" {
 
 data "aws_iam_policy_document" "model_access" {
   statement {
+    sid       = "PublishCandidateMetrics"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+  }
+
+  statement {
     sid = "InvokeBedrockModels"
     actions = [
       "bedrock:InvokeModel",
+      "bedrock:RenderPrompt",
     ]
     resources = ["*"]
   }
@@ -75,6 +83,24 @@ data "aws_iam_policy_document" "model_access" {
     actions = [
       "s3vectors:GetVectors",
       "s3vectors:QueryVectors",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ReadRegisteredModelSettings"
+    actions = [
+      "sagemaker:DescribeModelPackage",
+      "sagemaker:ListModelPackages",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ReadModelRouting"
+    actions = [
+      "appconfig:StartConfigurationSession",
+      "appconfig:GetLatestConfiguration",
     ]
     resources = ["*"]
   }
@@ -128,12 +154,16 @@ resource "aws_lambda_function" "this" {
 
   environment {
     variables = {
-      ARBITER_VECTOR_BUCKET = var.vector_bucket_name
-      ARBITER_VECTOR_INDEX  = var.vector_index_name
-      ARBITER_EXPOSE_ERRORS = tostring(var.expose_errors)
-      BGA_RAW_BUCKET        = var.raw_bucket_name
-      BGA_RAW_PREFIX        = var.raw_prefix
-      BGA_STATE_MACHINE_ARN = var.state_machine_arn
+      ARBITER_VECTOR_BUCKET         = var.vector_bucket_name
+      ARBITER_VECTOR_INDEX          = var.vector_index_name
+      ARBITER_EXPOSE_ERRORS         = tostring(var.expose_errors)
+      BGA_RAW_BUCKET                = var.raw_bucket_name
+      BGA_RAW_PREFIX                = var.raw_prefix
+      BGA_STATE_MACHINE_ARN         = var.state_machine_arn
+      ARBITER_APPCONFIG_APPLICATION = var.appconfig_application_id
+      ARBITER_APPCONFIG_ENVIRONMENT = var.appconfig_environment_id
+      ARBITER_APPCONFIG_PROFILE     = var.appconfig_profile_id
+      ARBITER_ENVIRONMENT           = var.environment
     }
   }
 
