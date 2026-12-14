@@ -49,6 +49,35 @@ This folder sets up and tears down everything on AWS: the Organization with its 
     - full-teardown.ps1 does the same thing as full-teardown.sh. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\full-teardown.ps1` instead.
 2. To rebuild after a full tear down, run `./setup.sh` again. Give it new email addresses for the dev and prod accounts, such as name+bga-dev2@gmail.com, because a closed account's email can never be used again. The new accounts get new IDs, so update them in GitHub before running the deploy workflows.
 
+# Runbook
+
+Every alarm emails the alert address when it fires and again when it clears. To look into one, sign in through the access portal to the account that sent it, open CloudWatch, choose Dashboards, and open bga-dev or bga-prod. The dashboard's five sections match the steps below. In prod you can look but not change anything by hand, so every fix goes through a pull request.
+
+1. bga-ENV-lambda-errors: a Lambda function failed or timed out.
+    - In section 1 of the dashboard, find which function had errors, then open its log group in CloudWatch Logs and read the error.
+    - If it is the processor or indexer, follow step 2 as well. If it is the chat function, follow step 4 as well.
+    - If it started right after a deploy, roll back the code as in step 8.
+2. bga-ENV-upload-failed: a rulebook upload did not become searchable.
+    - Open Step Functions, choose bga-ENV-ingestion, and open the failed run. The error and its cause are shown on the failed step.
+    - Common causes are a game that is not in model/arbiter/games.json and a PDF that needs a password. Tell whoever uploaded it, and upload it again once the cause is fixed.
+3. bga-ENV-no-ruling-rate: most recent answers found no ruling.
+    - In section 3, check whether the retrieved passages suddenly got farther away. If so, ask the model engineer to check that the vector index still has chunks for that game.
+    - If it started right after a deploy, roll back the code as in step 8.
+4. bga-ENV-api-5xx: the API returned server errors.
+    - In section 4, see which requests failed, then read the chat function's log for lines that start with "Unhandled error".
+    - Check section 1 for Bedrock errors or throttling. Those come from AWS, not our code, and usually clear on their own. If Bedrock throttling keeps happening, avoid running evaluation bursts, and ask AWS for a higher Bedrock quota in Service Quotas.
+    - If it started right after a deploy, roll back the code as in step 8.
+5. bga-ENV-chat-latency: chat answers are slow.
+    - In section 4, the answer time split shows whether search or the model is slow. Section 1 shows Bedrock's own latency.
+    - Slow model answers usually come from AWS and pass. If search is slow, or it lasts more than a day, tell the model engineer.
+6. bga-ENV-api-health-check: the game list stopped loading from outside AWS.
+    - Open the website and try the game list. Then check the latest Deploy run in GitHub Actions, since a failed or half-finished deploy is the usual cause.
+    - If the environment was just torn down, this alarm is expected and goes away when the next deploy rebuilds it.
+7. bga-ENV-daily-bedrock-spend: one day's estimated Bedrock spend passed a thirtieth of the monthly budget.
+    - In section 5, check tokens per answer and questions per day. Evaluation runs count too, so check whether a deploy ran the evaluation several times that day.
+    - If spending keeps climbing and the cause cannot be fixed quickly, run the Tear down workflow for that environment. Everything comes back with the next deploy.
+8. Rolling back code: revert the pull request that caused the problem. On GitHub, open the merged pull request and choose Revert, which opens a new pull request. Merging it into dev deploys the fix to dev, and a pull request from dev into main takes it to prod. Prompt and answer settings live in the code, so they roll back the same way.
+
 # Decision Log
 
 1. Everything runs in us-east-1, since the Bedrock models and knowledge bases we need are available there.
@@ -81,3 +110,4 @@ This folder sets up and tears down everything on AWS: the Organization with its 
 28. setup.sh and full-teardown.sh each have a PowerShell version, setup.ps1 and full-teardown.ps1, so the platform engineer can set up or tear down from macOS, Linux, or Windows without extra tools. Each pair must do the same thing, so a change to one script goes into the other in the same commit.
 29. The tests live in one workflow, tests.yml. Pull requests into dev and main run it, so a failing test shows up before a merge, and the deploy workflow runs it as its first job. Keeping the test list in one file means the two can never disagree about what gets tested.
 30. Each environment has a CloudWatch dashboard and alarms, defined in infra/modules/app/monitoring.tf. The dashboard has five sections, infrastructure, pipeline, model, application, and business, and every alarm has a widget in its section. Alarms email the budget alert address through one SNS topic per environment, in both dev and prod, so the platform engineer sees them working even while prod gets little traffic. The email reaches Terraform as a GitHub secret because the repo and its deploy logs are public.
+31. Operational steps for alarms and rollbacks live in the Runbook section of this README rather than a separate file, to keep the number of docs small.
