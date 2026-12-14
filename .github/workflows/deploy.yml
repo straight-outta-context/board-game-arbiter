@@ -1,6 +1,6 @@
 # Deploys dev on every push to dev, and prod on every push to main (a merged pull
 # request). The platform engineer can also start it by hand, for example to rebuild
-# prod after a tear down. Terraform runs first, then the code is deployed.
+# prod after a tear down. The tests run first, then Terraform, then the code is deployed.
 
 name: Deploy
 
@@ -42,6 +42,20 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # The tests need no AWS access, so they run before the job signs in. A failing
+      # test stops the deploy before anything in AWS changes.
+      - name: Run the tests
+        run: |
+          python -m pip install -r api/gateway/requirements-dev.txt -r data_pipeline/requirements-dev.txt -r model/requirements-dev.txt
+          python -m pytest api/gateway/tests
+          python -m pytest data_pipeline/tests
+          python -m pytest model/tests
+          python -m pytest evaluation/tests
+
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
@@ -50,10 +64,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false # Lets later steps read terraform output directly.
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
 
       # Terraform deploys this ZIP as the data pipeline's processor and indexer Lambdas.
       - name: Build the data pipeline Lambda package

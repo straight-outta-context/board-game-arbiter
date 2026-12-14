@@ -1,3 +1,5 @@
+This folder sets up and tears down everything on AWS: the Organization with its dev and prod accounts, team sign-ins, the budget, GitHub's access to AWS, and the Terraform for each environment. The platform engineer owns it, except for each service's file in modules/app/, which belongs to the role that owns that service.
+
 # First-Time Setup
 
 1. Create an AWS account at https://aws.amazon.com and sign in as the root user. Creating an Organization in step 4 moves the account to the Paid plan, and any Free plan credits are lost. If you have credits you want to use, use them before step 4.
@@ -26,21 +28,23 @@
 14. Check that it worked with `aws sts get-caller-identity --profile bga-admin`. It should print your management account ID. When your sign-in expires later, run `aws sso login --profile bga-admin`.
 15. Sign out of the root user. From here on, sign in through the access portal.
 16. Make sure the GitHub repository has its first commit on main and a dev branch. If the repository is empty, push your code with `git push origin main`, then create dev from it with `git push origin main:dev`.
-17. From the infra folder, run `./setup.sh`. It asks a few questions, creates the S3 bucket that holds the Terraform state, runs the org and access folders, and then sets up the GitHub repository. Each folder shows what it will create and waits for you to type yes.
+17. From the infra folder, run `./setup.sh` in bash, or `.\setup.ps1` in PowerShell. It asks a few questions, creates the S3 bucket that holds the Terraform state, runs the org and access folders, and then sets up the GitHub repository. Each folder shows what it will create and waits for you to type yes.
     - It asks for an email address for the dev account and one for the prod account. AWS needs a different email address for every account, but you do not need new inboxes. Gmail, Outlook, and many other email services ignore anything after a plus sign in the first part of an address, so mail sent to name+bga-dev@gmail.com arrives in the inbox for name@gmail.com. AWS still treats it as a separate address.
     - It asks for each teammate's username, email, name, and role in turn. Leave the username empty when you are done.
     - Creating the dev and prod accounts can take a few minutes.
     - On GitHub, it makes dev the default branch, adds the dev and prod environments with the values the workflows need, and adds the branch rules for main and dev.
     - It saves your answers in infra/org/terraform.tfvars and infra/access/terraform.tfvars, which git ignores. Later runs use those files instead of asking again. To change something, such as adding a teammate, edit the file and run ./setup.sh again. Anyone you remove from team_members loses their sign-in.
     - To change a role's permissions, edit infra/org/identity_center.tf and run ./setup.sh again.
+    - setup.ps1 does the same thing as setup.sh, so wherever this README says setup.sh, PowerShell users can run setup.ps1. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead.
 18. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
 
 # Tear Down
 
-1. To undo everything setup.sh and the workflows created, sign in with `aws sso login --profile bga-admin` and run `./full-teardown.sh` from the infra folder. Type your management account ID when it asks. It removes the GitHub repository settings that setup.sh added, destroys everything in prod and dev, removes the GitHub deploy roles, deletes your teammates' sign-ins and the budget, closes the dev and prod accounts, deletes the state bucket, and deletes the answers setup.sh saved. Only what you made by hand in First-Time Setup is left, and none of it costs money.
+1. To undo everything setup.sh and the workflows created, sign in with `aws sso login --profile bga-admin` and run `./full-teardown.sh` in bash, or `.\full-teardown.ps1` in PowerShell, from the infra folder. Type your management account ID when it asks. It removes the GitHub repository settings that setup.sh added, destroys everything in prod and dev, removes the GitHub deploy roles, deletes your teammates' sign-ins and the budget, closes the dev and prod accounts, deletes the state bucket, and deletes the answers setup.sh saved. Only what you made by hand in First-Time Setup is left, and none of it costs money.
     - If it finds resources in dev or prod that Terraform did not make, it stops and lists them. Closing an account does not always stop their charges, so delete them by hand and run it again.
     - Closed accounts stay in your Organization as suspended for 90 days, and you can reopen one in that time by signing in as its root user. After that, AWS removes them for good.
     - The leftover check only finds resources with tags, so look at Billing in the console a day later to make sure nothing is still costing money.
+    - full-teardown.ps1 does the same thing as full-teardown.sh. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\full-teardown.ps1` instead.
 2. To rebuild after a full tear down, run `./setup.sh` again. Give it new email addresses for the dev and prod accounts, such as name+bga-dev2@gmail.com, because a closed account's email can never be used again. The new accounts get new IDs, so update them in GitHub before running the deploy workflows.
 
 # Decision Log
@@ -55,7 +59,7 @@
 8. The monthly budget is $100, and budget alerts go to the platform engineer.
 9. The repo has two long-lived branches: dev (the default) and main (prod).
 10. Pull requests into main need one approval from any team member and can only be merged with a merge commit. Squashing would make main's history differ from dev's and cause conflicts on every later pull request. Pull requests into dev need no review.
-11. Every deployment builds the data pipeline's Lambda package, runs Terraform, and then deploys the website. The build has to come first because the package includes Python libraries that Terraform cannot install, and Terraform uploads the package to Lambda itself. Terraform only changes what is different from its record, so running it every time is safe and keeps the infrastructure in sync with the repo.
+11. Every deployment runs the tests, builds the data pipeline's Lambda package, runs Terraform, and then deploys the website. The tests run before the workflow signs in to AWS, so a failing test stops the deployment before anything changes. The build has to come before Terraform because the package includes Python libraries that Terraform cannot install, and Terraform uploads the package to Lambda itself. Terraform only changes what is different from its record, so running it every time is safe and keeps the infrastructure in sync with the repo.
 12. Every push to dev deploys to the dev environment.
 13. Merging a pull request from dev into main deploys to prod. The platform engineer can also run this workflow by hand, for example to rebuild prod after a tear down.
 14. Each environment has a tear down workflow that removes everything in it, including storage. Only the platform engineer can tear down prod. The prod tear down workflow checks who started it and stops unless it is the platform engineer.
@@ -66,9 +70,10 @@
 19. Team members may experiment in the dev console, but anything that needs to last goes into Terraform. Dev can be torn down at any time.
 20. Deploys and tear downs for the same environment wait in line instead of running at the same time, so two pushes close together do not collide.
 21. Repository settings, such as branch rules, environments, and variables, are set with gh commands in setup.sh instead of Terraform, so no tear down can ever delete a branch or the repository.
-22. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build. Each service gets its own file in that folder, so dev and prod always match.
+22. Everything in the app lives in one shared module, infra/modules/app/, which both the dev and prod folders build, so dev and prod always match. Each service gets its own file in that folder. A service that is built more than once gets its own subfolder instead, like the API in api/, which is built once for the app and again in dev as the evaluation API.
 23. Every Terraform variable a team member adds needs a default value, and every S3 bucket needs force_destroy = true. Tear downs only pass in the region and account, and a bucket with files in it cannot be deleted otherwise.
 24. The website is hosted on AWS Amplify, with one Amplify app in each environment. Amplify is not connected to GitHub. The deploy workflow builds the site and uploads it after Terraform runs, so no GitHub token is stored in AWS and the site never goes out before the API it calls.
 25. The website uses Amplify's free amplifyapp.com address instead of a custom domain. It costs nothing, but the address changes when an environment is torn down and rebuilt.
 26. Browsers may only call the API from the environment's own Amplify site. Dev also allows localhost, so the frontend can run locally against dev. This only limits browsers, so scripts such as the evaluation runner still work.
 27. The dev website has no password. A password on the site would not protect the API, and it would add a secret to manage.
+28. setup.sh and full-teardown.sh each have a PowerShell version, setup.ps1 and full-teardown.ps1, so the platform engineer can set up or tear down from macOS, Linux, or Windows without extra tools. Each pair must do the same thing, so a change to one script goes into the other in the same commit.
