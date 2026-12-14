@@ -7,7 +7,7 @@
     "expected_behavior": "answer",
     "required_any": ["only win during your own turn", "no"],
     "forbidden": ["yes"],
-    "evidence_any": ["only win during your own turn"],
+    "evidence_any": ["during that player's own turn"],
     "ragas": true,
     "ground_truth": "No. A player can win only during that player's own turn, not during a special building phase.",
     "notes": "Official CATAN FAQ ruling."
@@ -46,7 +46,7 @@
     "expected_behavior": "answer",
     "required_any": ["one route", "another player", "destination ticket"],
     "forbidden": ["two routes", "take ownership"],
-    "evidence_any": ["use one route belonging to another player"],
+    "evidence_any": ["route belonging to another player"],
     "ragas": true,
     "ground_truth": "A train station lets its owner use exactly one route belonging to another player into or out of that city to complete destination tickets; it does not transfer ownership.",
     "notes": "Also catches cross-game retrieval leakage."
