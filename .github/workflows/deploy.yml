@@ -111,7 +111,9 @@ jobs:
           fi
 
       - name: Publish, register, and evaluate model candidate
+        id: model_release
         if: steps.model_changes.outputs.changed == 'true'
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -194,3 +196,11 @@ jobs:
             --query '[jobId, zipUploadUrl]' --output text)"
           curl --fail --silent --show-error -T dist.zip "$UPLOAD_URL"
           aws amplify start-deployment --app-id "$APP_ID" --branch-name "$ENVIRONMENT" --job-id "$JOB_ID"
+
+      # A rejected candidate must not prevent an otherwise valid frontend from
+      # deploying, but the workflow should still report the model-release failure.
+      - name: Report model release failure
+        if: always() && steps.model_release.outcome == 'failure'
+        run: |
+          echo "The frontend deployment was allowed to finish, but the model candidate failed evaluation." >&2
+          exit 1
