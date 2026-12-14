@@ -36,9 +36,11 @@ jobs:
           echo "Only ${{ vars.PLATFORM_ENGINEER }} can start a deploy by hand." >&2
           exit 1
 
+      # Full history, so the model check below can compare against where the push
+      # started, however many commits it brought in.
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -88,11 +90,17 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Compares every commit the push brought in, not only the last one. A run started
+      # by hand, or a push with no earlier commit to compare against, always evaluates.
       - name: Detect model-affecting changes
         id: model_changes
         shell: bash
+        env:
+          PUSH_START: ${{ github.event.before }}
         run: |
-          if git diff --name-only HEAD^ HEAD | grep -Eq '^(model/arbiter/(config|generate|retrieve)\.py|evaluation/)'; then
+          if [ -z "$PUSH_START" ] || ! git cat-file -e "$PUSH_START^{commit}" 2>/dev/null; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$PUSH_START" HEAD | grep -Eq '^(model/arbiter/|model/requirements\.txt$|evaluation/)'; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"

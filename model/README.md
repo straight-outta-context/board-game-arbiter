@@ -140,9 +140,11 @@ for the API, and `data_pipeline/build_lambda.py` packages `model/arbiter/` for t
 
 ## Model versions
 
-Pushes that change model or evaluation files on either `dev` or `main` now publish a Bedrock
-managed-prompt version, register it with its Git commit and prompt hash, run evaluation, upload
-the report to S3, and leave a passing version at `PendingManualApproval`. A failing version is
+A deploy to `dev` or `main` checks whether any commit in the push changed `model/arbiter/`,
+`model/requirements.txt` or `evaluation/`. A deploy started by hand always counts as a change.
+When something changed, the deploy publishes a Bedrock managed-prompt version, registers it with
+its Git commit and prompt hash, runs evaluation, uploads the report to S3, and leaves a passing
+version at `PendingManualApproval`. A failing version is
 marked `Rejected`. Approval starts a Step Functions workflow that introduces the version as a
 10% AppConfig canary, waits two hours, and promotes it automatically if no failure alarm fires.
 An alarm rolls it back immediately. Missing data is non-breaching and there is no minimum-request
