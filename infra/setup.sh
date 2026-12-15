@@ -84,7 +84,12 @@ else
     until [[ "$ROLE" == "model-eng" || "$ROLE" == "data-eng" || "$ROLE" == "frontend-eng" ]]; do
       ROLE=$(ask "  Role (model-eng, data-eng, or frontend-eng)")
     done
-    TEAM+="  \"$USERNAME\" = { email = \"$EMAIL\", first_name = \"$FIRST\", last_name = \"$LAST\", role = \"$ROLE\" }"$'\n'
+    GITHUB_USER=$(ask "  GitHub username, or leave empty")
+    GITHUB_FIELD=""
+    if [[ -n "$GITHUB_USER" ]]; then
+      GITHUB_FIELD=", github_username = \"$GITHUB_USER\""
+    fi
+    TEAM+="  \"$USERNAME\" = { email = \"$EMAIL\", first_name = \"$FIRST\", last_name = \"$LAST\", role = \"$ROLE\"$GITHUB_FIELD }"$'\n'
   done
 
   echo
@@ -111,7 +116,8 @@ admin_user_name    = "$ADMIN_USER"
 budget_alert_email = "$BUDGET_EMAIL"
 budget_limit_usd   = $BUDGET_LIMIT
 
-# Role is model-eng, data-eng, or frontend-eng.
+# Role is model-eng, data-eng, or frontend-eng. github_username is optional. To let
+# someone outside model-eng run the Approve model workflow, add approves_models = true.
 team_members = {
 ${TEAM}}
 EOF
@@ -191,6 +197,8 @@ gh secret set ALERT_EMAIL --repo "$REPO" --body "$ALERT_EMAIL"
 gh variable set MONTHLY_BUDGET_USD --repo "$REPO" --body "$BUDGET_USD"
 # Each teammate also gets the alarms for their role, grouped by role in org/outputs.tf.
 gh secret set ROLE_ALERT_EMAILS --repo "$REPO" --body "$(terraform -chdir=org output -json role_alert_emails)"
+# GitHub users who may run the Approve model workflow, besides the platform engineer.
+gh variable set MODEL_ENGINEERS --repo "$REPO" --body "$(terraform -chdir=org output -json model_engineers)"
 
 # One GitHub environment for each AWS environment. Each only accepts deploys from its
 # own branch.

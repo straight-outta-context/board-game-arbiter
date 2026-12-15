@@ -1,0 +1,76 @@
+# Lists the model versions waiting for approval, and approves one when given its
+# number, which starts its two-hour canary. It is how a version gets approved without
+# signing in to AWS, and it works in dev and prod. Run it from main for prod. Only the
+# platform engineer and the GitHub users in the MODEL_ENGINEERS variable can run it.
+#
+# Run it once with the version left empty to see what is waiting, with each version's
+# evaluation results and the stable version to compare against. Then run it again with
+# the number to approve. .github/scripts/approve_model.py does the work.
+
+name: Approve model
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment. Run it from main for prod.
+        type: choice
+        options: [dev, prod]
+      version:
+        description: The version to approve. Leave empty to only list the waiting versions.
+        type: string
+        required: false
+        default: ""
+
+# Waits in line behind any deploy or tear down of the same environment.
+concurrency:
+  group: ${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # Lets the job sign in to AWS with OIDC.
+  contents: read
+
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      PYTHONPATH: model
+      ENVIRONMENT: ${{ inputs.environment }}
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      # setup.sh sets MODEL_ENGINEERS from infra/org/terraform.tfvars.
+      - name: Stop if someone other than a model engineer or the platform engineer started this
+        if: github.actor != vars.PLATFORM_ENGINEER && !contains(fromJSON(vars.MODEL_ENGINEERS || '[]'), github.actor)
+        run: |
+          echo "Only the platform engineer and the GitHub users in MODEL_ENGINEERS can run this." >&2
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Install the model package's requirements
+        run: python -m pip install -r model/requirements.txt
+
+      - name: List waiting versions, and approve one if given
+        run: |
+          VERSION="$(echo "$VERSION" | tr -d '[:space:]')"
+          if [ -z "$VERSION" ]; then
+            python .github/scripts/approve_model.py --environment "$ENVIRONMENT"
+          elif [[ "$VERSION" =~ ^[0-9]+$ ]]; then
+            python .github/scripts/approve_model.py --environment "$ENVIRONMENT" --version "$VERSION"
+          else
+            echo "The version must be a whole number, or empty to only list." >&2
+            exit 1
+          fi
