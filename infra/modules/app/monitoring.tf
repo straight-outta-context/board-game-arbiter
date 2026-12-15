@@ -426,6 +426,7 @@ locals {
   # top of the dashboard, plus a line in 15-minute steps for the trend. Timings and
   # distances show as lines. setPeriodToTimeRange makes a widget total over the whole
   # selected range, so the numbers follow "last 3 hours", "today", or "last week".
+  # Count numbers use FILL(x,0) so a quiet period shows 0 instead of "--".
   outcome_ids  = { for name in keys(local.answer_outcomes) : name => lower(name) }
   answered_sum = "FILL(answered,0)+FILL(noruling,0)+FILL(unofficial,0)"
 
@@ -479,10 +480,16 @@ locals {
         region               = local.region
         view                 = "singleValue"
         setPeriodToTimeRange = true
-        metrics = [
-          ["AWS/Bedrock", "InvocationThrottles", "ModelId", local.answer_model_id, { stat = "Sum", label = "Throttled requests" }],
-          ["AWS/Bedrock", "InvocationServerErrors", "ModelId", local.answer_model_id, { stat = "Sum", label = "Server errors" }],
-        ]
+        metrics = concat(
+          [
+            ["AWS/Bedrock", "InvocationThrottles", "ModelId", local.answer_model_id, { stat = "Sum", id = "throttles", visible = false }],
+            ["AWS/Bedrock", "InvocationServerErrors", "ModelId", local.answer_model_id, { stat = "Sum", id = "server_errors", visible = false }],
+          ],
+          [
+            [{ expression = "FILL(throttles,0)", label = "Throttled requests", id = "throttles_shown" }],
+            [{ expression = "FILL(server_errors,0)", label = "Server errors", id = "server_errors_shown" }],
+          ],
+        )
       }
     },
 
@@ -494,12 +501,18 @@ locals {
         region               = local.region
         view                 = "singleValue"
         setPeriodToTimeRange = true
-        stat                 = "Sum"
-        metrics = [
-          ["AWS/States", "ExecutionsStarted", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { label = "Started" }],
-          ["AWS/States", "ExecutionsSucceeded", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { label = "Succeeded" }],
-          ["AWS/States", "ExecutionsFailed", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { label = "Failed" }],
-        ]
+        metrics = concat(
+          [
+            ["AWS/States", "ExecutionsStarted", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { stat = "Sum", id = "started", visible = false }],
+            ["AWS/States", "ExecutionsSucceeded", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { stat = "Sum", id = "succeeded", visible = false }],
+            ["AWS/States", "ExecutionsFailed", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { stat = "Sum", id = "failed", visible = false }],
+          ],
+          [
+            [{ expression = "FILL(started,0)", label = "Started", id = "started_shown" }],
+            [{ expression = "FILL(succeeded,0)", label = "Succeeded", id = "succeeded_shown" }],
+            [{ expression = "FILL(failed,0)", label = "Failed", id = "failed_shown" }],
+          ],
+        )
       }
     },
     {
@@ -604,10 +617,16 @@ locals {
         region               = local.region
         view                 = "singleValue"
         setPeriodToTimeRange = true
-        metrics = [
-          ["BGA/Model", "Requests", "Environment", var.environment, "Role", "candidate", { stat = "Sum", label = "Candidate requests" }],
-          ["BGA/Model", "ApplicationErrors", "Environment", var.environment, "Role", "candidate", { stat = "Sum", label = "Candidate errors" }],
-        ]
+        metrics = concat(
+          [
+            ["BGA/Model", "Requests", "Environment", var.environment, "Role", "candidate", { stat = "Sum", id = "candidate_requests", visible = false }],
+            ["BGA/Model", "ApplicationErrors", "Environment", var.environment, "Role", "candidate", { stat = "Sum", id = "candidate_errors", visible = false }],
+          ],
+          [
+            [{ expression = "FILL(candidate_requests,0)", label = "Candidate requests", id = "candidate_requests_shown" }],
+            [{ expression = "FILL(candidate_errors,0)", label = "Candidate errors", id = "candidate_errors_shown" }],
+          ],
+        )
       }
     },
     {
@@ -629,12 +648,18 @@ locals {
         region               = local.region
         view                 = "singleValue"
         setPeriodToTimeRange = true
-        stat                 = "Sum"
-        metrics = [
-          ["AWS/ApiGateway", "Count", "ApiId", module.api.api_id, { label = "Requests" }],
-          ["AWS/ApiGateway", "4xx", "ApiId", module.api.api_id, { label = "4xx" }],
-          ["AWS/ApiGateway", "5xx", "ApiId", module.api.api_id, { label = "5xx" }],
-        ]
+        metrics = concat(
+          [
+            ["AWS/ApiGateway", "Count", "ApiId", module.api.api_id, { stat = "Sum", id = "requests", visible = false }],
+            ["AWS/ApiGateway", "4xx", "ApiId", module.api.api_id, { stat = "Sum", id = "errors_4xx", visible = false }],
+            ["AWS/ApiGateway", "5xx", "ApiId", module.api.api_id, { stat = "Sum", id = "errors_5xx", visible = false }],
+          ],
+          [
+            [{ expression = "FILL(requests,0)", label = "Requests", id = "requests_shown" }],
+            [{ expression = "FILL(errors_4xx,0)", label = "4xx", id = "errors_4xx_shown" }],
+            [{ expression = "FILL(errors_5xx,0)", label = "5xx", id = "errors_5xx_shown" }],
+          ],
+        )
       }
     },
     {
