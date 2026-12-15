@@ -1,9 +1,10 @@
 # Data pipeline: the bucket that holds uploaded rulebooks and what is made from them,
-# the processor and indexer Lambdas, and the state machine that runs them in order.
+# the processor and indexer Lambdas, the FIFO indexing queue, and the state machine.
 #
 #   POST /v1/documents -> raw/<id>.<ext> -> StartExecution
 #     1. ProcessDocument: raw/<id>.<ext> -> extracted/<id>.jsonl + chunks/<id>.jsonl
-#     2. IndexChunks:     chunks/<id>.jsonl -> embeddings in the S3 Vectors index
+#     2. IndexChunks:     sends a FIFO queue job and waits for the worker callback
+#     3. Indexer Lambda:  chunks/<id>.jsonl -> embeddings in the S3 Vectors index
 #
 # Both Lambdas share one ZIP built by data_pipeline/build_lambda.py. Run that script
 # before terraform plan or apply; the deploy workflow does it for you.
@@ -27,6 +28,11 @@ variable "data_bucket_cors_allowed_origins" {
 
 locals {
   data_bucket_name = var.data_bucket_name == null ? "board-game-arbiter-data-${var.environment}" : var.data_bucket_name
+}
+
+locals {
+  indexing_queue_name = "bga-${var.environment}-ingestion-indexing.fifo"
+  indexing_dlq_name   = "bga-${var.environment}-ingestion-indexing-dlq.fifo"
 }
 
 resource "aws_s3_bucket" "data_pipeline" {
@@ -88,6 +94,27 @@ resource "aws_s3_object" "raw_prefix" {
   content = ""
 
   depends_on = [aws_s3_bucket_ownership_controls.data_pipeline]
+}
+
+# A single FIFO message group serializes indexing without reserving account concurrency.
+resource "aws_sqs_queue" "indexing_dlq" {
+  name                      = local.indexing_dlq_name
+  fifo_queue                = true
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
+resource "aws_sqs_queue" "indexing" {
+  name                        = local.indexing_queue_name
+  fifo_queue                  = true
+  content_based_deduplication = true
+  message_retention_seconds   = 86400
+  visibility_timeout_seconds  = 1800
+  sqs_managed_sse_enabled     = true
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.indexing_dlq.arn
+    maxReceiveCount     = 5
+  })
 }
 
 variable "pipeline_package_path" {
@@ -179,6 +206,17 @@ data "aws_iam_policy_document" "processor_access" {
 
 data "aws_iam_policy_document" "indexer_access" {
   statement {
+    sid = "ConsumeIndexingQueue"
+    actions = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility",
+      "sqs:GetQueueAttributes",
+    ]
+    resources = [aws_sqs_queue.indexing.arn]
+  }
+
+  statement {
     sid       = "ListChunks"
     actions   = ["s3:ListBucket"]
     resources = [aws_s3_bucket.data_pipeline.arn]
@@ -205,6 +243,12 @@ data "aws_iam_policy_document" "indexer_access" {
     sid       = "WriteVectors"
     actions   = ["s3vectors:PutVectors"]
     resources = [aws_s3vectors_index.rules_chunks.index_arn]
+  }
+
+  statement {
+    sid       = "CompleteIndexingWorkflow"
+    actions   = ["states:SendTaskSuccess", "states:SendTaskFailure"]
+    resources = ["*"]
   }
 }
 
@@ -240,8 +284,6 @@ resource "aws_lambda_function" "pipeline" {
   source_code_hash = fileexists(local.pipeline_package_path) ? filebase64sha256(local.pipeline_package_path) : null
   memory_size      = each.value.memory_size
   timeout          = 300
-  # Serialize embedding workloads so concurrent uploads do not exceed Bedrock's rate.
-  reserved_concurrent_executions = each.key == "indexer" ? 1 : -1
 
   environment {
     variables = {
@@ -271,6 +313,14 @@ resource "aws_lambda_function" "pipeline" {
   }
 }
 
+resource "aws_lambda_event_source_mapping" "indexing_queue" {
+  event_source_arn = aws_sqs_queue.indexing.arn
+  function_name    = aws_lambda_function.pipeline["indexer"].arn
+  batch_size       = 1
+  enabled          = true
+  depends_on       = [aws_iam_role_policy.indexer_access]
+}
+
 # ---------------------------------------------------------------------------
 # State machine
 # ---------------------------------------------------------------------------
@@ -295,9 +345,16 @@ data "aws_iam_policy_document" "state_machine_access" {
   statement {
     sid     = "InvokePipelineLambdas"
     actions = ["lambda:InvokeFunction"]
-    resources = flatten([
-      for function in aws_lambda_function.pipeline : [function.arn, "${function.arn}:*"]
-    ])
+    resources = [
+      aws_lambda_function.pipeline["processor"].arn,
+      "${aws_lambda_function.pipeline["processor"].arn}:*",
+    ]
+  }
+
+  statement {
+    sid       = "QueueIndexingJobs"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.indexing.arn]
   }
 
   # Step Functions needs these account-wide to deliver its logs to CloudWatch.
@@ -338,7 +395,7 @@ resource "aws_sfn_state_machine" "ingestion" {
   definition = jsonencode({
     Comment        = "Process an uploaded rules PDF into chunks, then index the chunks."
     StartAt        = "ProcessDocument"
-    TimeoutSeconds = 1800
+    TimeoutSeconds = 86400
     States = {
       ProcessDocument = {
         Type     = "Task"
@@ -365,23 +422,18 @@ resource "aws_sfn_state_machine" "ingestion" {
 
       IndexChunks = {
         Type     = "Task"
-        Resource = "arn:aws:states:::lambda:invoke"
+        Resource = "arn:aws:states:::sqs:sendMessage.waitForTaskToken"
         Parameters = {
-          FunctionName = aws_lambda_function.pipeline["indexer"].arn
-          Payload = {
+          QueueUrl       = aws_sqs_queue.indexing.url
+          MessageGroupId = "indexing"
+          MessageBody = {
             "document_id.$" = "$.document_id"
             "bucket.$"      = "$.bucket"
             "chunks_key.$"  = "$.chunks_key"
+            "task_token.$"  = "$$.Task.Token"
           }
         }
-        # Returns {document_id, status, indexed_count}
-        OutputPath = "$.Payload"
-        Retry = [{
-          ErrorEquals     = local.lambda_transient_errors
-          IntervalSeconds = 2
-          MaxAttempts     = 3
-          BackoffRate     = 2
-        }]
+        # The FIFO worker calls SendTaskSuccess or SendTaskFailure after indexing.
         Catch = [{
           ErrorEquals = ["States.ALL"]
           ResultPath  = "$.error"
@@ -424,4 +476,9 @@ output "data_bucket_name" {
 output "raw_prefix" {
   description = "S3 key prefix where original PDF documents are stored."
   value       = aws_s3_object.raw_prefix.key
+}
+
+output "indexing_queue_url" {
+  description = "FIFO queue that serializes document indexing jobs."
+  value       = aws_sqs_queue.indexing.url
 }

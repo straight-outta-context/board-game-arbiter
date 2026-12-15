@@ -59,13 +59,14 @@ Every alarm emails the platform engineer when it fires and again when it clears.
     - If it started right after a deploy, roll back the code as in the last step.
 2. bga-ENV-upload-failed: a rulebook upload did not become searchable.
     - Open Step Functions, choose bga-ENV-ingestion, and open the failed run. The error and its cause are shown on the failed step.
+    - If the failure is on indexing, check the bga-ENV-ingestion-indexing-dlq.fifo queue in Amazon SQS for jobs that repeatedly failed delivery.
     - Common causes are a game that is not in model/arbiter/games.json and a PDF that needs a password. Tell whoever uploaded it, and upload it again once the cause is fixed.
 3. bga-ENV-no-ruling-rate: most recent answers found no ruling.
     - In section 3, check whether the retrieved passages suddenly got farther away. If so, ask the model engineer to check that the vector index still has chunks for that game.
     - If it started right after a deploy, roll back the code as in the last step.
 4. bga-ENV-api-5xx: the API returned server errors.
     - In section 4, see which requests failed, then read the chat function's log for lines that start with "Unhandled error".
-    - Check section 1 for Bedrock errors or throttling. The ingestion indexer retries temporary Bedrock failures and allows only one indexer Lambda execution at a time. Chat and evaluation calls can still be throttled; avoid running evaluation bursts, and ask AWS for a higher Bedrock quota in Service Quotas if throttling continues.
+    - Check section 1 for Bedrock errors or throttling. The ingestion indexer retries temporary Bedrock failures, and a FIFO queue processes indexing jobs one at a time without reserving Lambda concurrency. Chat and evaluation calls can still be throttled; avoid running evaluation bursts, and ask AWS for a higher Bedrock quota in Service Quotas if throttling continues.
     - If it started right after a deploy, roll back the code as in the last step.
 5. bga-ENV-chat-latency: chat answers are slow.
     - In section 4, the answer time split shows whether search or the model is slow. Section 1 shows Bedrock's own latency.

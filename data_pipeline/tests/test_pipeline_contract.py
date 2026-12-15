@@ -19,9 +19,20 @@ def _index_chunks_payload_paths():
     """The "<field>.$" = "$.<path>" pairs in the IndexChunks Payload block."""
     tf = STATE_MACHINE_TF.read_text()
     state = tf[tf.index("IndexChunks = {"):tf.index("Succeeded = {")]
-    payload = state[state.index("Payload = {"):]
+    payload = state[state.index("MessageBody = {"):]
     payload = payload[:payload.index("}")]
-    return dict(re.findall(r'"(\w+)\.\$"\s*=\s*"\$\.(\w+)"', payload))
+    return {
+        key: value for key, value in re.findall(r'"(\w+)\.\$"\s*=\s*"\$\.(\w+)"', payload)
+        if key != "task_token"
+    }
+
+
+def test_indexing_task_queues_with_a_callback_token():
+    tf = STATE_MACHINE_TF.read_text()
+    state = tf[tf.index("IndexChunks = {"):tf.index("Succeeded = {")]
+    assert 'arn:aws:states:::sqs:sendMessage.waitForTaskToken' in state
+    assert '"task_token.$"  = "$$.Task.Token"' in state
+    assert 'MessageGroupId = "indexing"' in state
 
 
 def test_index_chunks_reads_fields_the_processor_returns(fake_s3):

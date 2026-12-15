@@ -4,15 +4,16 @@ The data bucket is defined in infra/modules/app/data_pipeline.tf, along with the
 
 The bucket holds originals and generated artifacts directly under `raw/`, `extracted/`, and `chunks/`. The API uploads each original to `raw/` and starts the processing workflow. The processor reads from `raw/` and writes extracted text and chunk JSONL to the other two prefixes.
 
-The processor Lambda, indexer Lambda, state machine and their IAM roles are in `infra/modules/app/data_pipeline.tf`. Each upload runs:
+The processor Lambda, indexer Lambda, FIFO indexing queue, dead-letter queue and state machine are in `infra/modules/app/data_pipeline.tf`. Each upload runs:
 
     POST /v1/documents -> raw/<id>.<ext> -> StartExecution on bga-<env>-ingestion
       1. ProcessDocument (processor Lambda): raw/<id>.<ext> -> extracted/<id>.jsonl, chunks/<id>.jsonl
-      2. IndexChunks (indexer Lambda): chunks/<id>.jsonl -> S3 Vectors index, via model/arbiter/index.py
+      2. IndexChunks (Step Functions callback task): puts a job on the FIFO queue and waits for the indexer Lambda to report completion.
+      3. Indexer Lambda: chunks/<id>.jsonl -> S3 Vectors index, via model/arbiter/index.py
 
-Each step retries Lambda service errors three times. Any other error ends the run in `IngestionFailed`, with the error and cause visible in the Step Functions console. The execution is named after the `document_id`.
+The processor step retries Lambda service errors three times. The `IndexChunks` callback task waits while jobs are processed in order by one FIFO message group; the indexer reports success or failure to the waiting execution. If embedding retries are exhausted or indexing otherwise fails, that execution ends in `IngestionFailed`, with the error and cause visible in the Step Functions console. The execution is named after the `document_id`. Queue messages that fail delivery repeatedly move to the indexing dead-letter queue.
 
-The indexer Lambda is limited to one concurrent execution so simultaneous uploads do not send overlapping embedding workloads to Bedrock. Additional indexer invocations are retried by Step Functions when Lambda reports a transient invocation throttle. Within an indexing run, Bedrock throttling and temporary service errors are retried with backoff by the model embedding code; if those retries are exhausted, the run fails and can be rerun.
+The FIFO message group serializes indexing jobs without setting reserved Lambda concurrency, so the worker does not require an account concurrency quota increase. Within an indexing run, Bedrock throttling and temporary service errors are retried with backoff by the model embedding code; if those retries are exhausted, the waiting workflow fails and the job can be rerun.
 
 Uploads can be PDF, plain text (.txt), or HTML (.html or .htm) files. The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
 
@@ -62,7 +63,7 @@ The processor requires `document_id`, `game_id`, `source_id`, `source_title`, an
 
 ### Indexing chunks
 
-The `IndexChunks` step indexes each document automatically. `lambda_handlers/indexer_handler.py` calls the model's `arbiter.index.index_chunks` on that document's chunk file, the same code behind `python -m arbiter.index`. Re-indexing by hand still works from the `model/` folder:
+The `IndexChunks` step enqueues each document and waits for the queue-triggered `lambda_handlers/indexer_handler.py` to call the model's `arbiter.index.index_chunks` on that document's chunk file. This is the same code behind `python -m arbiter.index`. Re-indexing by hand still works from the `model/` folder:
 
     python -m pip install -r requirements.txt
     python -m arbiter.index s3://<bucket>/chunks/
@@ -107,5 +108,5 @@ All of these are defined in Terraform:
 
 - **API role:** `s3:PutObject` on `raw/*` and `states:StartExecution` on the state machine.
 - **Processor role:** `s3:GetObject` on `raw/*`, `s3:PutObject` on `extracted/*` and `chunks/*`, and CloudWatch Logs.
-- **Indexer role:** list and read `chunks/*`, `bedrock:InvokeModel` on Titan Embed v2, `s3vectors:PutVectors` on the rules index, and CloudWatch Logs.
-- **State machine role:** `lambda:InvokeFunction` on the two pipeline Lambdas, plus CloudWatch log delivery.
+- **Indexer role:** receive and delete messages from the indexing queue, list and read `chunks/*`, call Titan Embed v2 and write vectors, and call `states:SendTaskSuccess` or `states:SendTaskFailure` to resume the waiting workflow.
+- **State machine role:** `lambda:InvokeFunction` on the processor Lambda and `sqs:SendMessage` on the indexing queue, plus CloudWatch log delivery.
