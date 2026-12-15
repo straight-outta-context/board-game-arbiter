@@ -203,6 +203,7 @@ jobs:
           TF="terraform -chdir=infra/environments/$ENVIRONMENT"
           API_URL=$($TF output -raw api_endpoint)
           APP_ID=$($TF output -raw amplify_app_id)
+          SITE_URL=$($TF output -raw site_url)
 
           cd frontend
           npm ci
@@ -215,6 +216,12 @@ jobs:
             --query '[jobId, zipUploadUrl]' --output text)"
           curl --fail --silent --show-error -T dist.zip "$UPLOAD_URL"
           aws amplify start-deployment --app-id "$APP_ID" --branch-name "$ENVIRONMENT" --job-id "$JOB_ID"
+
+          {
+            echo "## Frontend"
+            echo
+            echo "[$SITE_URL]($SITE_URL)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # A rejected candidate must not prevent an otherwise valid frontend from
       # deploying, but the workflow should still report the model-release failure.

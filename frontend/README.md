@@ -17,7 +17,7 @@ In bash:
 cd frontend
 npm install
 cp .env.example .env.local
-# Edit .env.local with the API Gateway output URL, or enter it in the page.
+# Edit .env.local with the API Gateway output URL.
 npm run dev
 ```
 
@@ -27,10 +27,10 @@ In PowerShell:
 cd frontend
 npm install
 Copy-Item .env.example .env.local
-# Edit .env.local with the API Gateway output URL, or enter it in the page.
+# Edit .env.local with the API Gateway output URL.
 npm run dev
 ```
 
-Open `http://localhost:5173`. The API URL entered on the page is saved in local storage.
+Open `http://localhost:5173`. The API URL is supplied at build time through `VITE_API_BASE_URL`; it cannot be changed from the page.
 
 The deploy workflow builds the site with `npm run build` and uploads it to AWS Amplify, as Decision 24 in `infra/README.md` describes.

@@ -14,7 +14,7 @@ class EndpointError extends Error {
 }
 
 async function apiRequest(baseUrl, path, options = {}) {
-  if (!baseUrl.trim()) throw new Error("Enter your API Gateway URL first.");
+  if (!baseUrl.trim()) throw new Error("The API endpoint is not configured.");
   const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, options);
   const rawBody = await response.text();
   let data = {};
@@ -34,6 +34,44 @@ async function apiRequest(baseUrl, path, options = {}) {
 }
 
 const DOCUMENT_STATUS_POLL_INTERVAL_MS = 2000;
+const DOCUMENT_ID_PATTERN = /\bdoc_[a-z0-9_-]+\b/gi;
+
+function userText(value) {
+  return String(value ?? "")
+    .replace(/processing failed:\s*(?:doc_[a-z0-9_-]+|the document)/gi, "Processing failed")
+    .replace(DOCUMENT_ID_PATTERN, "the document");
+}
+
+function excerptText(excerpt, section) {
+  const text = userText(excerpt).trim();
+  const heading = userText(section).trim();
+  if (!heading) return text;
+
+  let textIndex = 0;
+  let headingIndex = 0;
+  const isInvisible = (character) => /\p{Cf}/u.test(character || "");
+
+  while (headingIndex < heading.length) {
+    while (isInvisible(heading[headingIndex])) headingIndex += 1;
+    while (isInvisible(text[textIndex])) textIndex += 1;
+    if (text[textIndex] === "\\") textIndex += 1;
+
+    if (/\s/u.test(heading[headingIndex] || "")) {
+      if (!/\s/u.test(text[textIndex] || "")) return text;
+      while (/\s/u.test(heading[headingIndex] || "") || isInvisible(heading[headingIndex])) headingIndex += 1;
+      while (/\s/u.test(text[textIndex] || "") || isInvisible(text[textIndex])) textIndex += 1;
+      continue;
+    }
+
+    if ((heading[headingIndex] || "").toLocaleLowerCase() !== (text[textIndex] || "").toLocaleLowerCase()) {
+      return text;
+    }
+    headingIndex += 1;
+    textIndex += 1;
+  }
+
+  return text.slice(textIndex).trim();
+}
 
 function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -52,40 +90,52 @@ async function waitForDocumentProcessing(baseUrl, documentId, onStatus) {
 }
 
 function errorStatus(error) {
+  const serverMessage = error.payload?.error?.message;
+  let message;
+
+  if (!error.status) {
+    message = error.message === "The API endpoint is not configured."
+      ? error.message
+      : "We couldn't reach the service. Check your connection and try again.";
+  } else if (error.status >= 500) {
+    message = "The service is temporarily unavailable. Please try again in a moment.";
+  } else if (error.status === 429) {
+    message = "Too many requests. Please wait a moment and try again.";
+  } else if (error.status === 413) {
+    message = "That file is too large. Please choose a smaller PDF.";
+  } else if (error.status === 415) {
+    message = "That file type isn't supported. Please choose a PDF.";
+  } else if (error.status === 404) {
+    message = serverMessage || "We couldn't find what you requested. Refresh and try again.";
+  } else if (error.status === 400 || error.status === 422) {
+    message = serverMessage || "Some information is invalid. Check the form and try again.";
+  } else if (error.status === 401 || error.status === 403) {
+    message = "You don't have permission to do that.";
+  } else {
+    message = "Something went wrong. Please try again.";
+  }
+
   return {
     type: "error",
-    message: error.message,
-    httpStatus: error.status,
-    payload: error.payload,
-    rawBody: error.rawBody,
+    message,
   };
 }
 
 function Status({ value }) {
   if (!value.message) return null;
-  const responseBody = value.payload && Object.keys(value.payload).length
-    ? JSON.stringify(value.payload, null, 2)
-    : value.rawBody;
   return (
     <div className={`status ${value.type}`} role="status">
-      <p>{value.httpStatus ? `HTTP ${value.httpStatus}: ` : ""}{value.message}</p>
-      {responseBody && (
-        <details>
-          <summary>Endpoint response</summary>
-          <pre>{responseBody}</pre>
-        </details>
-      )}
+      <p>{userText(value.message)}</p>
     </div>
   );
 }
 
 export default function App() {
-  const [apiUrl, setApiUrl] = useState(() => localStorage.getItem("bga-api-url") || DEFAULT_URL);
+  const apiUrl = DEFAULT_URL;
   const [games, setGames] = useState([]);
   const [gamesStatus, setGamesStatus] = useState({});
   const [gameName, setGameName] = useState("");
   const [query, setQuery] = useState("");
-  const [useRetrieval, setUseRetrieval] = useState(true);
   const [conversationId, setConversationId] = useState("");
   const [answer, setAnswer] = useState(null);
   const [chatStatus, setChatStatus] = useState({});
@@ -106,22 +156,17 @@ export default function App() {
 
   useEffect(() => {
     if (apiUrl) loadGames();
-    // Load once on startup; the Connect button handles later URL changes.
+    else setGamesStatus({ type: "error", message: "The API endpoint is not configured." });
+    // Load once on startup from the build-time API configuration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const connect = (event) => {
-    event.preventDefault();
-    localStorage.setItem("bga-api-url", apiUrl.trim().replace(/\/$/, ""));
-    loadGames();
-  };
 
   const askQuestion = async (event) => {
     event.preventDefault();
     setChatStatus({ type: "loading", message: "Consulting the rulebook…" });
     setAnswer(null);
     try {
-      const body = { game_name: gameName, query, use_retrieval: useRetrieval };
+      const body = { game_name: gameName, query, use_retrieval: true };
       if (conversationId) body.conversation_id = conversationId;
       const data = await apiRequest(apiUrl, "/v1/chat", {
         method: "POST",
@@ -160,26 +205,25 @@ export default function App() {
       form.reset();
       setUploadStatus({
         type: "loading",
-        message: `Processing ${data.document_id}…`,
+        message: "Processing rulebook…",
       });
       const result = await waitForDocumentProcessing(
         apiUrl,
         data.document_id,
         (status) => setUploadStatus({
           type: "loading",
-          message: `Processing ${status.document_id} (${status.status})…`,
+          message: `Processing rulebook (${status.status})…`,
         }),
       );
       if (result.status === "succeeded") {
         setUploadStatus({
           type: "success",
-          message: `Ready: ${result.document_id}`,
+          message: "Rulebook ready.",
         });
       } else {
         setUploadStatus({
           type: "error",
-          message: `Processing ${result.status}: ${result.document_id}`,
-          payload: result,
+          message: "We couldn't process that rulebook. Check the PDF and try again.",
         });
       }
     } catch (error) {
@@ -197,14 +241,10 @@ export default function App() {
         <p>Settle the table. Cite the rules. Keep the game moving.</p>
       </header>
 
-      <form className="connection" onSubmit={connect}>
-        <label htmlFor="apiUrl">API Gateway URL</label>
-        <div className="inline">
-          <input id="apiUrl" type="url" placeholder="https://abc123.execute-api.us-east-1.amazonaws.com" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} required />
-          <button type="submit" className="secondary">Connect</button>
-        </div>
+      <div className="connection" aria-live="polite">
+        <span className="connection-label">Rules library</span>
         <Status value={gamesStatus} />
-      </form>
+      </div>
 
       <section className="grid">
         <article className="card ruling-card">
@@ -215,25 +255,13 @@ export default function App() {
             <label htmlFor="gameName">Game</label>
             {games.length ? (
               <select id="gameName" value={gameName} onChange={(e) => setGameName(e.target.value)} required>
-                {games.map((game) => <option key={game}>{game}</option>)}
+                {games.map((game) => <option key={game} value={game}>{userText(game)}</option>)}
               </select>
             ) : (
               <input id="gameName" value={gameName} onChange={(e) => setGameName(e.target.value)} placeholder="Catan" required />
             )}
             <label htmlFor="query">Question</label>
             <textarea id="query" rows="5" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Can I build a road through another player's settlement?" required />
-            <label className="retrieval-option" htmlFor="useRetrieval">
-              <input
-                id="useRetrieval"
-                type="checkbox"
-                checked={useRetrieval}
-                onChange={(e) => setUseRetrieval(e.target.checked)}
-              />
-              <span>
-                Search rulebooks
-                <small>Use retrieved passages and return source citations.</small>
-              </span>
-            </label>
             <button type="submit" disabled={chatStatus.type === "loading"}>Ask the arbiter</button>
             <Status value={chatStatus} />
           </form>
@@ -241,16 +269,29 @@ export default function App() {
           {answer && (
             <div className="answer">
               <span className="stamp">RULING</span>
-              <p>{answer.answer}</p>
-              {answer.sources?.length > 0 && <div className="sources">
-                <h3>Sources</h3>
+              <p>{userText(answer.answer)}</p>
+              {answer.sources?.length > 0 && <section className="sources" aria-labelledby="sources-heading">
+                <div className="sources-heading">
+                  <span>Rulebook references</span>
+                  <h3 id="sources-heading">Sources</h3>
+                </div>
                 {answer.sources.map((source, index) => (
                   <blockquote key={`${source.source_title}-${index}`}>
-                    <strong>{source.source_title}</strong>{source.page && ` · p. ${source.page}`}
-                    {source.excerpt && <p>{source.excerpt}</p>}
+                    <div className="source-header">
+                      <span className="source-number">{String(index + 1).padStart(2, "0")}</span>
+                      <strong>{userText(source.source_title)}</strong>
+                      {source.page && <span className="source-page">Page {userText(source.page)}</span>}
+                    </div>
+                    {source.section && (
+                      <div className="source-section">
+                        <span>Section</span>
+                        <strong>{userText(source.section)}</strong>
+                      </div>
+                    )}
+                    {source.excerpt && <p>{excerptText(source.excerpt, source.section)}</p>}
                   </blockquote>
                 ))}
-              </div>}
+              </section>}
             </div>
           )}
         </article>
@@ -261,8 +302,14 @@ export default function App() {
           <p className="muted">Upload a PDF and its source details. This page will wait until processing finishes.</p>
           <form onSubmit={uploadDocument}>
             <label htmlFor="uploadGame">Game name</label>
-            <input id="uploadGame" name="game_name" list="game-options" placeholder="Game title" required />
-            <datalist id="game-options">{games.map((game) => <option key={game} value={game} />)}</datalist>
+            {games.length ? (
+              <select id="uploadGame" name="game_name" defaultValue="" required>
+                <option value="" disabled>Select a game</option>
+                {games.map((game) => <option key={game} value={game}>{userText(game)}</option>)}
+              </select>
+            ) : (
+              <input id="uploadGame" name="game_name" placeholder="Game title" required />
+            )}
             <label htmlFor="sourceTitle">Source title</label>
             <input id="sourceTitle" name="source_title" placeholder="Official Rulebook" required />
             <div className="two-col">
@@ -283,7 +330,7 @@ export default function App() {
           </form>
         </article>
       </section>
-      <footer>Board Game Arbiter · Four endpoints, one rules desk</footer>
+      <footer>Board Game Arbiter</footer>
     </main>
   );
 }
