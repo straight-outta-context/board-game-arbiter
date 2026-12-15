@@ -30,7 +30,14 @@ def _create_version(client, prompt_id, prompt_hash, versions):
     try:
         return client.create_prompt_version(**request)
     except ClientError as error:
-        if error.response.get("Error", {}).get("Code") != "ServiceQuotaExceededException":
+        details = error.response.get("Error", {})
+        code = details.get("Code")
+        message = details.get("Message", "").lower()
+        version_limit_validation = (
+            code == "ValidationException"
+            and "max" in message
+        )
+        if code != "ServiceQuotaExceededException" and not version_limit_validation:
             raise
         quota_error = error
 

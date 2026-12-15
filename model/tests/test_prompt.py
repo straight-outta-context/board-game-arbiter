@@ -42,8 +42,11 @@ def version(number, description):
     }
 
 
-def client_error(code):
-    return ClientError({"Error": {"Code": code, "Message": code}}, "CreatePromptVersion")
+def client_error(code, message=None):
+    return ClientError(
+        {"Error": {"Code": code, "Message": message or code}},
+        "CreatePromptVersion",
+    )
 
 
 def test_publish_reuses_the_version_with_the_same_prompt_hash():
@@ -73,10 +76,64 @@ def test_publish_deletes_oldest_version_and_retries_when_prompt_is_full():
     assert client.deleted == [{"promptIdentifier": "PROMPT1234", "promptVersion": "3"}]
 
 
+def test_publish_handles_bedrocks_validation_exception_for_the_version_limit():
+    client = FakePrompts(
+        [version(2, "old-two"), version(1, "old-one")],
+        create_error=client_error(
+            "ValidationException",
+            "The maximum number of versions for this prompt has been reached.",
+        ),
+    )
+
+    prompt.publish(client=client)
+
+    assert client.created == 2
+    assert client.deleted == [{"promptIdentifier": "PROMPT1234", "promptVersion": "1"}]
+
+
+def test_publish_handles_bedrocks_named_prompt_version_quota():
+    client = FakePrompts(
+        [version(4, "old-four"), version(6, "old-six")],
+        create_error=client_error(
+            "ValidationException",
+            "max-number-versions-per-prompt is 10",
+        ),
+    )
+
+    prompt.publish(client=client)
+
+    assert client.created == 2
+    assert client.deleted == [{"promptIdentifier": "PROMPT1234", "promptVersion": "4"}]
+
+
+def test_publish_treats_any_validation_message_containing_max_as_the_quota():
+    client = FakePrompts(
+        [version(9, "old-nine"), version(5, "old-five")],
+        create_error=client_error("ValidationException", "max"),
+    )
+
+    prompt.publish(client=client)
+
+    assert client.created == 2
+    assert client.deleted == [{"promptIdentifier": "PROMPT1234", "promptVersion": "5"}]
+
+
 def test_publish_does_not_delete_a_version_for_an_unrelated_error():
     client = FakePrompts(
         [version(1, "old-one")],
         create_error=client_error("AccessDeniedException"),
+    )
+
+    with pytest.raises(ClientError):
+        prompt.publish(client=client)
+
+    assert client.deleted == []
+
+
+def test_publish_does_not_delete_for_an_unrelated_validation_exception():
+    client = FakePrompts(
+        [version(1, "old-one")],
+        create_error=client_error("ValidationException", "The model ID is invalid."),
     )
 
     with pytest.raises(ClientError):
