@@ -50,7 +50,7 @@ def to_source(chunk, excerpt=None):
 
 
 def _validated_excerpts(ruling, used, passages):
-    """Keep only exact quotes from passages the model cited."""
+    """Use a model quote when its words match; otherwise use the full chunk."""
     excerpts = {}
     for item in ruling.get("passage_excerpts", []):
         if not isinstance(item, dict):
@@ -59,11 +59,25 @@ def _validated_excerpts(ruling, used, passages):
         if (isinstance(number, int) and not isinstance(number, bool)
                 and isinstance(excerpt, str) and excerpt.strip()
                 and number in used and 1 <= number <= len(passages)
-                and excerpt in passages[number - 1]["text"]):
+                and _quote_matches(excerpt, passages[number - 1]["text"])):
             excerpts[number] = excerpt
-    if len(used) == 1 and used[0] not in excerpts:
-        excerpts[used[0]] = passages[used[0] - 1]["text"]
+    for number in used:
+        if number not in excerpts:
+            excerpts[number] = passages[number - 1]["text"]
     return excerpts
+
+
+def _quote_matches(excerpt, passage):
+    """Match exact words in order while ignoring whitespace and punctuation."""
+    import re
+    words = lambda text: re.findall(r"\w+", text.casefold())
+    quoted_words = words(excerpt)
+    passage_words = words(passage)
+    if not quoted_words or len(quoted_words) > len(passage_words):
+        return False
+    width = len(quoted_words)
+    return any(passage_words[start:start + width] == quoted_words
+               for start in range(len(passage_words) - width + 1))
 
 
 def _response(game_name, answer, sources=()):

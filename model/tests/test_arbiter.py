@@ -97,7 +97,7 @@ def test_answer_cites_only_the_passages_the_model_used(fake_backend):
 
     assert response["game_name"] == "Catan"
     assert response["answer"] == "No. Only on your own turn."
-    assert response["sources"] == [answer.to_source(FAQ, quote)]
+    assert response["sources"] == [answer.to_source(FAQ, FAQ["text"])]
     assert ("retrieve", "catan") in fake_backend["calls"]
 
 
@@ -178,15 +178,25 @@ def test_official_ruling_is_not_labeled_unofficial(fake_backend):
     assert answer.answer_question("Catan", "q")["answer"] == "No."
 
 
-def test_invalid_quote_is_omitted_when_multiple_sources_are_used(fake_backend):
+def test_invalid_quote_falls_back_to_full_chunk_for_each_source(fake_backend):
     fake_backend["passages"] = [FAQ, FORUM]
     fake_backend["ruling"] = {
         "answer": "No.", "used_passages": [1, 2],
         "passage_excerpts": [{"passage_number": 1, "excerpt": "invented quote"}],
     }
     sources = answer.answer_question("Catan", "q")["sources"]
-    assert sources[0]["excerpt"] == ""
-    assert sources[1]["excerpt"] == ""
+    assert sources[0]["excerpt"] == FAQ["text"]
+    assert sources[1]["excerpt"] == FORUM["text"]
+
+
+def test_quote_matching_ignores_punctuation_and_whitespace(fake_backend):
+    fake_backend["passages"] = [FAQ]
+    quote = " ".join(FAQ["text"].split()[:10]).replace(".", "")
+    fake_backend["ruling"] = {
+        "answer": "No.", "used_passages": [1],
+        "passage_excerpts": [{"passage_number": 1, "excerpt": quote}],
+    }
+    assert answer.answer_question("Catan", "q")["sources"][0]["excerpt"] == quote
 
 
 def test_invalid_quote_falls_back_to_full_chunk_for_only_source(fake_backend):
@@ -289,7 +299,7 @@ def test_grounded_prompt_numbers_passages_and_demands_grounding():
     assert 'number="2" authority="unofficial"' in user
     assert FAQ["text"] in user and user.endswith("Question: Can I win?")
     assert client.request["toolConfig"]["toolChoice"] == {"tool": {"name": "give_ruling"}}
-    assert "verbatim" in system
+    assert "copied word-for-word" in system
 
 
 def test_baseline_prompt_has_no_passages_and_no_grounding_rules():

@@ -38,8 +38,10 @@ GROUNDED_RULES = (
     "- If only unofficial passages support the ruling, say it is an "
     "unofficial ruling.\n"
     "- List in used_passages the number of every passage your ruling relies on.\n"
-    "- For each used passage, return one short, exact verbatim quote from that passage in passage_excerpts. "
-    "Never paraphrase or alter the quote.\n"
+    "- For every number in used_passages, passage_excerpts MUST contain one short quote copied word-for-word "
+    "from that numbered passage. Keep the words in the same order; do not paraphrase, summarize, or add words. "
+    "You may omit punctuation or change whitespace, but every quoted word must appear consecutively in the passage. "
+    "Before returning, check each quote against its passage and correct any mismatch.\n"
     f"- If the passages do not answer the question, reply exactly \"{NO_RULING}\" "
     "and leave used_passages empty. Do not answer from memory."
 )

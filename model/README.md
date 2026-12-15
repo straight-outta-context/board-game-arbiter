@@ -345,5 +345,7 @@ numbers, never the question. `telemetry.py` builds it, and the dashboard and ala
 |---|---|
 | `authority`, `source_title`, `source_type`, `source_url`, `source_version`, `section`, `page` | same name in `metadata` |
 | `source_name` | `metadata.source_name`, or `metadata.source_id` if the chunk has none |
-| `excerpt` | `text` |
+| `excerpt` | A valid model quote, matched by words in order while ignoring punctuation and whitespace; otherwise the complete chunk text |
 | `document_id` | not sent (chunks have no document ID) |
+
+Every cited source includes an excerpt. If the model omits a quote or its words do not match the cited chunk, the API returns that complete chunk as the excerpt.
