@@ -1,0 +1,24 @@
+get:
+  operationId: getDocumentStatus
+  summary: Check whether document processing has finished
+  tags: [Documents]
+  parameters:
+    - name: document_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^doc_[0-9a-f]{32}$
+  responses:
+    "200":
+      description: The current document-processing status.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas.yaml#/DocumentStatusResponse
+    "400":
+      $ref: ../components/responses.yaml#/BadRequest
+    "404":
+      $ref: ../components/responses.yaml#/NotFound
+    "500":
+      $ref: ../components/responses.yaml#/InternalError
