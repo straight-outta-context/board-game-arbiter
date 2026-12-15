@@ -39,3 +39,9 @@ variable "monthly_budget_usd" {
   type        = number
   default     = 100
 }
+
+variable "evaluation_pass_mark" {
+  description = "Lowest evaluation pass rate, from 0 to 1, before the pass-rate alarm fires. The deploy workflow sets it, and the evaluation step uses the same value."
+  type        = number
+  default     = 0.9
+}

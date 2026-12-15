@@ -10,4 +10,5 @@ module "app" {
   data_bucket_cors_allowed_origins = var.data_bucket_cors_allowed_origins
   alert_email                      = var.alert_email
   monthly_budget_usd               = var.monthly_budget_usd
+  evaluation_pass_mark             = var.evaluation_pass_mark
 }

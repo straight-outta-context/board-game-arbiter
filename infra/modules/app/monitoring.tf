@@ -19,6 +19,12 @@ variable "monthly_budget_usd" {
   default     = 100
 }
 
+variable "evaluation_pass_mark" {
+  description = "Lowest evaluation pass rate, from 0 to 1, before the pass-rate alarm fires. The deploy workflow sets it and uses the same value for the evaluation itself."
+  type        = number
+  default     = 0.9
+}
+
 locals {
   monitoring_name = "bga-${var.environment}"
 
@@ -166,6 +172,22 @@ resource "aws_cloudwatch_metric_alarm" "no_ruling_rate" {
     return_data = true
     expression  = "IF(FILL(answered,0)+FILL(no_ruling,0)+FILL(unofficial,0) >= 5, 100*FILL(no_ruling,0)/(FILL(answered,0)+FILL(no_ruling,0)+FILL(unofficial,0)), 0)"
   }
+}
+
+resource "aws_cloudwatch_metric_alarm" "evaluation_pass_rate" {
+  alarm_name          = "${local.monitoring_name}-evaluation-pass-rate"
+  alarm_description   = "A model candidate's evaluation scored below the pass mark, so it was rejected. See Runbook in infra/README.md."
+  namespace           = "BGA/Evaluation"
+  metric_name         = "PassRate"
+  dimensions          = { Environment = var.environment }
+  statistic           = "Minimum"
+  period              = 86400
+  evaluation_periods  = 1
+  threshold           = var.evaluation_pass_mark
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
 }
 
 # Canary alarms. The model release workflow sends 10% of requests to a newly approved
@@ -383,6 +405,7 @@ locals {
           aws_cloudwatch_metric_alarm.chat_latency.arn,
           aws_cloudwatch_metric_alarm.health_check.arn,
           aws_cloudwatch_metric_alarm.daily_spend.arn,
+          aws_cloudwatch_metric_alarm.evaluation_pass_rate.arn,
           aws_cloudwatch_metric_alarm.candidate_error_rate.arn,
         ], [for alarm in aws_cloudwatch_metric_alarm.candidate : alarm.arn])
       }
@@ -456,6 +479,19 @@ locals {
       }
     },
 
+    {
+      type = "metric", width = 24, height = 6
+      properties = {
+        title  = "Evaluation pass rate of each model candidate (0 to 1)"
+        region = local.region
+        view   = "timeSeries"
+        period = 3600
+        metrics = [
+          ["BGA/Evaluation", "PassRate", "Environment", var.environment, { stat = "Minimum", label = "Pass rate" }],
+        ]
+        annotations = { horizontal = [{ label = "Pass mark", value = var.evaluation_pass_mark }] }
+      }
+    },
     {
       type = "metric", width = 24, height = 6
       properties = {

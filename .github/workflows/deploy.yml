@@ -37,6 +37,8 @@ jobs:
       # Both come from setup.sh. Terraform keeps the email out of the logs.
       TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
       TF_VAR_monthly_budget_usd: ${{ vars.MONTHLY_BUDGET_USD || '100' }}
+      # The evaluation's pass mark. The evaluation step and the pass-rate alarm both read it.
+      TF_VAR_evaluation_pass_mark: "0.90"
 
     steps:
       - name: Stop if someone else started this by hand
@@ -155,7 +157,7 @@ jobs:
           REPORT_MARKER=$(mktemp)
           set +e
           python evaluation/evaluation_harness.py --local \
-            --suite quality --suite source-injection --fail-under 0.90
+            --suite quality --suite source-injection --fail-under "$TF_VAR_evaluation_pass_mark"
           EVAL_STATUS=$?
           set -e
 
@@ -166,6 +168,13 @@ jobs:
           REPORT_URI="s3://$DATA_BUCKET/evaluations/model-$VERSION/$(basename "$REPORT")"
           aws s3 cp "$REPORT" "$REPORT_URI"
           python -m dev.registry record "$VERSION" "$REPORT" --report-uri "$REPORT_URI"
+
+          # Publish the pass rate so the pass-rate alarm and the dashboard can show it.
+          PASS_RATE=$(python -c 'import json,sys; r=json.load(open(sys.argv[1]))["summary"]["pass_rate"]; print("" if r is None else r)' "$REPORT")
+          if [ -n "$PASS_RATE" ]; then
+            aws cloudwatch put-metric-data --namespace BGA/Evaluation --metric-name PassRate \
+              --dimensions "Environment=$ENVIRONMENT" --value "$PASS_RATE" --unit None
+          fi
 
           if [ "$EVAL_STATUS" -ne 0 ]; then
             exit "$EVAL_STATUS"
