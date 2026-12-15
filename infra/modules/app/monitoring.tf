@@ -41,10 +41,10 @@ locals {
 
   # Prices from the AWS Price List for Claude Haiku 4.5 in us-east-1, in dollars per
   # token: $1.10 per million input tokens and $5.50 per million output tokens.
-  answer_model_id     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
-  input_token_price   = 1.10 / 1000000
-  output_token_price  = 5.50 / 1000000
-  daily_spend_formula = "FILL(tokens_in,0)*${local.input_token_price}+FILL(tokens_out,0)*${local.output_token_price}"
+  answer_model_id    = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+  input_token_price  = 1.10 / 1000000
+  output_token_price = 5.50 / 1000000
+  spend_formula      = "FILL(tokens_in,0)*${local.input_token_price}+FILL(tokens_out,0)*${local.output_token_price}"
 
   # Each answer writes one log line with an "outcome" field. These count the lines for
   # each outcome. The pattern matches the exact text "outcome": "<value>", so a user
@@ -413,7 +413,7 @@ resource "aws_cloudwatch_metric_alarm" "daily_spend" {
     id          = "spend"
     label       = "Estimated Bedrock spend per day (USD)"
     return_data = true
-    expression  = local.daily_spend_formula
+    expression  = local.spend_formula
   }
 }
 
@@ -422,10 +422,13 @@ resource "aws_cloudwatch_metric_alarm" "daily_spend" {
 locals {
   region = data.aws_region.current.region
 
-  answers_metrics = [
-    for name in keys(local.answer_outcomes) : [local.answers_namespace, name, { stat = "Sum", id = lower(name) }]
-  ]
-
+  # How the widgets are chosen: counts show as totals for the time range picked at the
+  # top of the dashboard, plus a line in 15-minute steps for the trend. Timings and
+  # distances show as lines. setPeriodToTimeRange makes a widget total over the whole
+  # selected range, so the numbers follow "last 3 hours", "today", or "last week".
+  # Count numbers use FILL(x,0) so a quiet period shows 0 instead of "--".
+  outcome_ids  = { for name in keys(local.answer_outcomes) : name => lower(name) }
+  answered_sum = "FILL(answered,0)+FILL(noruling,0)+FILL(unofficial,0)"
 
   dashboard_widgets = [
     {
@@ -448,37 +451,78 @@ locals {
 
     { type = "text", width = 24, height = 1, properties = { markdown = "## 1. Infrastructure" } },
     {
-      type = "metric", width = 12, height = 6
+      type = "metric", width = 8, height = 6
       properties = {
-        title   = "Lambda errors and timeouts, per function"
-        region  = local.region
-        view    = "timeSeries"
-        metrics = [[{ expression = "SEARCH('{AWS/Lambda,FunctionName} MetricName=\"Errors\"', 'Sum', 300)", id = "errors" }]]
+        title                = "Lambda errors and timeouts per function, in the selected range"
+        region               = local.region
+        view                 = "bar"
+        setPeriodToTimeRange = true
+        metrics              = [[{ expression = "SEARCH('{AWS/Lambda,FunctionName} MetricName=\"Errors\"', 'Sum', 300)", id = "errors" }]]
       }
     },
     {
-      type = "metric", width = 12, height = 6
+      type = "metric", width = 8, height = 6
       properties = {
-        title  = "Bedrock latency, errors, and throttling for answers"
+        title  = "Bedrock latency for answers (ms)"
         region = local.region
         view   = "timeSeries"
+        period = 300
         metrics = [
-          ["AWS/Bedrock", "InvocationLatency", "ModelId", local.answer_model_id, { stat = "Average", label = "Latency (ms)" }],
-          ["AWS/Bedrock", "InvocationServerErrors", "ModelId", local.answer_model_id, { stat = "Sum", label = "Server errors", yAxis = "right" }],
-          ["AWS/Bedrock", "InvocationThrottles", "ModelId", local.answer_model_id, { stat = "Sum", label = "Throttled", yAxis = "right" }],
+          ["AWS/Bedrock", "InvocationLatency", "ModelId", local.answer_model_id, { stat = "Average", label = "Average" }],
+          ["AWS/Bedrock", "InvocationLatency", "ModelId", local.answer_model_id, { stat = "p95", label = "p95" }],
         ]
+      }
+    },
+    {
+      type = "metric", width = 8, height = 6
+      properties = {
+        title                = "Bedrock throttling and server errors, in the selected range"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
+        metrics = concat(
+          [
+            ["AWS/Bedrock", "InvocationThrottles", "ModelId", local.answer_model_id, { stat = "Sum", id = "throttles", visible = false }],
+            ["AWS/Bedrock", "InvocationServerErrors", "ModelId", local.answer_model_id, { stat = "Sum", id = "server_errors", visible = false }],
+          ],
+          [
+            [{ expression = "FILL(throttles,0)", label = "Throttled requests", id = "throttles_shown" }],
+            [{ expression = "FILL(server_errors,0)", label = "Server errors", id = "server_errors_shown" }],
+          ],
+        )
       }
     },
 
     { type = "text", width = 24, height = 1, properties = { markdown = "## 2. Pipeline" } },
     {
-      type = "metric", width = 24, height = 6
+      type = "metric", width = 8, height = 6
       properties = {
-        title  = "Rulebook uploads processed"
+        title                = "Rulebook uploads, in the selected range"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
+        metrics = concat(
+          [
+            ["AWS/States", "ExecutionsStarted", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { stat = "Sum", id = "started", visible = false }],
+            ["AWS/States", "ExecutionsSucceeded", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { stat = "Sum", id = "succeeded", visible = false }],
+            ["AWS/States", "ExecutionsFailed", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { stat = "Sum", id = "failed", visible = false }],
+          ],
+          [
+            [{ expression = "FILL(started,0)", label = "Started", id = "started_shown" }],
+            [{ expression = "FILL(succeeded,0)", label = "Succeeded", id = "succeeded_shown" }],
+            [{ expression = "FILL(failed,0)", label = "Failed", id = "failed_shown" }],
+          ],
+        )
+      }
+    },
+    {
+      type = "metric", width = 16, height = 6
+      properties = {
+        title  = "Rulebook uploads over time, per 15 minutes"
         region = local.region
         view   = "timeSeries"
         stat   = "Sum"
-        period = 3600
+        period = 900
         metrics = [
           ["AWS/States", "ExecutionsStarted", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { label = "Started" }],
           ["AWS/States", "ExecutionsSucceeded", "StateMachineArn", aws_sfn_state_machine.ingestion.arn, { label = "Succeeded" }],
@@ -489,60 +533,110 @@ locals {
 
     { type = "text", width = 24, height = 1, properties = { markdown = "## 3. Model" } },
     {
-      type = "metric", width = 12, height = 6
+      type = "metric", width = 8, height = 6
       properties = {
-        title   = "Answers by outcome, and the no-ruling rate"
-        region  = local.region
-        view    = "timeSeries"
-        stacked = true
-        period  = 3600
-        metrics = concat(local.answers_metrics, [[{
-          expression = "IF(FILL(answered,0)+FILL(noruling,0)+FILL(unofficial,0) > 0, 100*FILL(noruling,0)/(FILL(answered,0)+FILL(noruling,0)+FILL(unofficial,0)), 0)"
-          label      = "No-ruling rate (%)"
-          id         = "rate"
-          yAxis      = "right"
-        }]])
+        title                = "Answers by outcome, in the selected range"
+        region               = local.region
+        view                 = "bar"
+        setPeriodToTimeRange = true
+        metrics              = [for name, id in local.outcome_ids : [local.answers_namespace, name, { stat = "Sum", label = name }]]
+      }
+    },
+    {
+      type = "metric", width = 4, height = 6
+      properties = {
+        title                = "No-ruling rate, in the selected range"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
+        metrics = concat(
+          [for name in ["Answered", "NoRuling", "Unofficial"] : [local.answers_namespace, name, { stat = "Sum", id = local.outcome_ids[name], visible = false }]],
+          [[{ expression = "IF(${local.answered_sum} > 0, 100*FILL(noruling,0)/(${local.answered_sum}), 0)", label = "No ruling (%)", id = "rate" }]],
+        )
       }
     },
     {
       type = "metric", width = 12, height = 6
       properties = {
-        title  = "Retrieval closeness (distance of the closest passage, smaller is closer)"
+        title   = "Answers by outcome over time, per 15 minutes"
+        region  = local.region
+        view    = "timeSeries"
+        stacked = false
+        period  = 900
+        metrics = [for name, id in local.outcome_ids : [local.answers_namespace, name, { stat = "Sum", label = name }]]
+      }
+    },
+    {
+      type = "metric", width = 16, height = 6
+      properties = {
+        title  = "Retrieval closeness over time (distance of the closest passage, smaller is closer)"
         region = local.region
         view   = "timeSeries"
-        period = 3600
+        period = 900
         metrics = [
           ["BGA/Answers", "ClosestDistance", "Environment", var.environment, { stat = "Average", label = "Average" }],
           ["BGA/Answers", "ClosestDistance", "Environment", var.environment, { stat = "p90", label = "Worst 10%" }],
         ]
       }
     },
-
     {
-      type = "metric", width = 24, height = 6
+      type = "metric", width = 8, height = 6
       properties = {
-        title  = "Evaluation pass rate of each model candidate (0 to 1)"
-        region = local.region
-        view   = "timeSeries"
-        period = 3600
-        metrics = [
-          ["BGA/Evaluation", "PassRate", "Environment", var.environment, { stat = "Minimum", label = "Pass rate" }],
-        ]
+        title                = "Average retrieval closeness, in the selected range"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
+        metrics              = [["BGA/Answers", "ClosestDistance", "Environment", var.environment, { stat = "Average", label = "Closest passage distance" }]]
+      }
+    },
+    {
+      type = "metric", width = 8, height = 6
+      properties = {
+        title   = "Latest evaluation pass rate (0 to 1)"
+        region  = local.region
+        view    = "singleValue"
+        period  = 3600
+        metrics = [["BGA/Evaluation", "PassRate", "Environment", var.environment, { stat = "Minimum", label = "Pass rate" }]]
+      }
+    },
+    {
+      type = "metric", width = 16, height = 6
+      properties = {
+        title       = "Evaluation pass rate of each model candidate (0 to 1)"
+        region      = local.region
+        view        = "timeSeries"
+        period      = 3600
+        metrics     = [["BGA/Evaluation", "PassRate", "Environment", var.environment, { stat = "Minimum", label = "Pass rate" }]]
         annotations = { horizontal = [{ label = "Pass mark", value = var.evaluation_pass_mark }] }
       }
     },
     {
-      type = "metric", width = 24, height = 6
+      type = "metric", width = 8, height = 6
       properties = {
-        title  = "Canary: the candidate version's requests, errors, and p95 latency (empty when no canary runs)"
-        region = local.region
-        view   = "timeSeries"
-        period = 300
-        metrics = [
-          ["BGA/Model", "Requests", "Environment", var.environment, "Role", "candidate", { stat = "Sum", label = "Requests" }],
-          ["BGA/Model", "ApplicationErrors", "Environment", var.environment, "Role", "candidate", { stat = "Sum", label = "Errors" }],
-          ["BGA/Model", "TotalLatency", "Environment", var.environment, "Role", "candidate", { stat = "p95", label = "p95 latency (ms)", yAxis = "right" }],
-        ]
+        title                = "Canary candidate requests and errors, in the selected range"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
+        metrics = concat(
+          [
+            ["BGA/Model", "Requests", "Environment", var.environment, "Role", "candidate", { stat = "Sum", id = "candidate_requests", visible = false }],
+            ["BGA/Model", "ApplicationErrors", "Environment", var.environment, "Role", "candidate", { stat = "Sum", id = "candidate_errors", visible = false }],
+          ],
+          [
+            [{ expression = "FILL(candidate_requests,0)", label = "Candidate requests", id = "candidate_requests_shown" }],
+            [{ expression = "FILL(candidate_errors,0)", label = "Candidate errors", id = "candidate_errors_shown" }],
+          ],
+        )
+      }
+    },
+    {
+      type = "metric", width = 16, height = 6
+      properties = {
+        title   = "Canary candidate p95 latency (ms), empty when no canary runs"
+        region  = local.region
+        view    = "timeSeries"
+        period  = 300
+        metrics = [["BGA/Model", "TotalLatency", "Environment", var.environment, "Role", "candidate", { stat = "p95", label = "Candidate p95" }]]
       }
     },
 
@@ -550,7 +644,28 @@ locals {
     {
       type = "metric", width = 8, height = 6
       properties = {
-        title  = "API requests and errors, all routes"
+        title                = "API requests and errors, in the selected range"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
+        metrics = concat(
+          [
+            ["AWS/ApiGateway", "Count", "ApiId", module.api.api_id, { stat = "Sum", id = "requests", visible = false }],
+            ["AWS/ApiGateway", "4xx", "ApiId", module.api.api_id, { stat = "Sum", id = "errors_4xx", visible = false }],
+            ["AWS/ApiGateway", "5xx", "ApiId", module.api.api_id, { stat = "Sum", id = "errors_5xx", visible = false }],
+          ],
+          [
+            [{ expression = "FILL(requests,0)", label = "Requests", id = "requests_shown" }],
+            [{ expression = "FILL(errors_4xx,0)", label = "4xx", id = "errors_4xx_shown" }],
+            [{ expression = "FILL(errors_5xx,0)", label = "5xx", id = "errors_5xx_shown" }],
+          ],
+        )
+      }
+    },
+    {
+      type = "metric", width = 16, height = 6
+      properties = {
+        title  = "API requests and errors over time, per 5 minutes"
         region = local.region
         view   = "timeSeries"
         stat   = "Sum"
@@ -563,7 +678,7 @@ locals {
       }
     },
     {
-      type = "metric", width = 8, height = 6
+      type = "metric", width = 12, height = 6
       properties = {
         title  = "Latency (ms)"
         region = local.region
@@ -577,20 +692,7 @@ locals {
       }
     },
     {
-      type = "metric", width = 8, height = 6
-      properties = {
-        title  = "Health check from outside AWS (1 means healthy)"
-        region = "us-east-1"
-        view   = "timeSeries"
-        period = 60
-        metrics = [
-          ["AWS/Route53", "HealthCheckStatus", "HealthCheckId", aws_route53_health_check.api.id, { stat = "Minimum", label = "Healthy" }],
-          ["AWS/Route53", "HealthCheckPercentageHealthy", "HealthCheckId", aws_route53_health_check.api.id, { stat = "Average", label = "Checkers healthy (%)", yAxis = "right" }],
-        ]
-      }
-    },
-    {
-      type = "metric", width = 24, height = 6
+      type = "metric", width = 12, height = 6
       properties = {
         title   = "Answer time split into search and model (ms)"
         region  = local.region
@@ -603,49 +705,82 @@ locals {
         ]
       }
     },
+    {
+      type = "metric", width = 8, height = 6
+      properties = {
+        title   = "Health check right now (1 means healthy)"
+        region  = "us-east-1"
+        view    = "singleValue"
+        period  = 60
+        metrics = [["AWS/Route53", "HealthCheckStatus", "HealthCheckId", aws_route53_health_check.api.id, { stat = "Minimum", label = "Healthy" }]]
+      }
+    },
+    {
+      type = "metric", width = 16, height = 6
+      properties = {
+        title   = "Health check from outside AWS over time (1 means healthy)"
+        region  = "us-east-1"
+        view    = "timeSeries"
+        period  = 60
+        metrics = [["AWS/Route53", "HealthCheckStatus", "HealthCheckId", aws_route53_health_check.api.id, { stat = "Minimum", label = "Healthy" }]]
+      }
+    },
 
     { type = "text", width = 24, height = 1, properties = { markdown = "## 5. Business\nSpend is an estimate from token counts and includes evaluation runs." } },
     {
       type = "metric", width = 6, height = 6
       properties = {
-        title  = "Questions answered today"
-        region = local.region
-        view   = "singleValue"
-        period = 86400
+        title                = "Questions answered, in the selected range"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
         metrics = concat(
-          [for name in ["Answered", "NoRuling", "Unofficial"] : [local.answers_namespace, name, { stat = "Sum", id = "q${lower(name)}", visible = false }]],
-          [[{ expression = "FILL(qanswered,0)+FILL(qnoruling,0)+FILL(qunofficial,0)", label = "Questions", id = "questions" }]],
+          [for name in ["Answered", "NoRuling", "Unofficial"] : [local.answers_namespace, name, { stat = "Sum", id = local.outcome_ids[name], visible = false }]],
+          [[{ expression = local.answered_sum, label = "Questions", id = "questions" }]],
         )
       }
     },
     {
-      type = "metric", width = 9, height = 6
+      type = "metric", width = 6, height = 6
       properties = {
-        title  = "Estimated Bedrock spend per day and per answer (USD)"
-        region = local.region
-        view   = "timeSeries"
-        period = 86400
+        title                = "Estimated Bedrock spend, in the selected range (USD)"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
         metrics = concat(
           [for id, name in { tokens_in = "InputTokenCount", tokens_out = "OutputTokenCount" } : ["AWS/Bedrock", name, "ModelId", local.answer_model_id, { stat = "Sum", id = id, visible = false }]],
-          [for name in ["Answered", "NoRuling", "Unofficial"] : [local.answers_namespace, name, { stat = "Sum", id = "s${lower(name)}", visible = false }]],
+          [for name in ["Answered", "NoRuling", "Unofficial"] : [local.answers_namespace, name, { stat = "Sum", id = local.outcome_ids[name], visible = false }]],
           [
-            [{ expression = local.daily_spend_formula, label = "Per day", id = "spend" }],
-            [{ expression = "IF(FILL(sanswered,0)+FILL(snoruling,0)+FILL(sunofficial,0) > 0, spend/(FILL(sanswered,0)+FILL(snoruling,0)+FILL(sunofficial,0)), 0)", label = "Per answer", id = "per_answer", yAxis = "right" }],
+            [{ expression = local.spend_formula, label = "Spend", id = "spend" }],
+            [{ expression = "IF(${local.answered_sum} > 0, spend/(${local.answered_sum}), 0)", label = "Per answer", id = "per_answer" }],
           ],
         )
       }
     },
     {
-      type = "metric", width = 9, height = 6
+      type = "metric", width = 6, height = 6
       properties = {
-        title  = "Tokens per answer"
-        region = local.region
-        view   = "timeSeries"
-        period = 86400
+        title                = "Average tokens per answer, in the selected range"
+        region               = local.region
+        view                 = "singleValue"
+        setPeriodToTimeRange = true
         metrics = [
           ["BGA/Answers", "InputTokens", "Environment", var.environment, { stat = "Average", label = "Input" }],
           ["BGA/Answers", "OutputTokens", "Environment", var.environment, { stat = "Average", label = "Output" }],
         ]
+      }
+    },
+    {
+      type = "metric", width = 6, height = 6
+      properties = {
+        title  = "Estimated Bedrock spend per hour (USD)"
+        region = local.region
+        view   = "timeSeries"
+        period = 3600
+        metrics = concat(
+          [for id, name in { tokens_in = "InputTokenCount", tokens_out = "OutputTokenCount" } : ["AWS/Bedrock", name, "ModelId", local.answer_model_id, { stat = "Sum", id = id, visible = false }]],
+          [[{ expression = local.spend_formula, label = "Spend", id = "spend" }]],
+        )
       }
     },
   ]
