@@ -240,6 +240,8 @@ resource "aws_lambda_function" "pipeline" {
   source_code_hash = fileexists(local.pipeline_package_path) ? filebase64sha256(local.pipeline_package_path) : null
   memory_size      = each.value.memory_size
   timeout          = 300
+  # Serialize embedding workloads so concurrent uploads do not exceed Bedrock's rate.
+  reserved_concurrent_executions = each.key == "indexer" ? 1 : -1
 
   environment {
     variables = {
