@@ -199,10 +199,67 @@ one model package per version. Run these from the `model/` folder, signed in as 
    python -m dev.registry record 2 ../evaluation/evaluation_results/rag_evaluation_<stamp>.json
    python -m dev.registry list
    ```
-4. **Approve the better one** in the SageMaker console (Models, Registered models, `bga-rag`), or:
+4. **Approve it** if it passes the checks in the next section.
+
+### Approve a version
+
+Approving is the decision about what users see: an approved version gets 10% of requests, and
+two hours later it becomes the stable version unless an alarm fires.
+
+**Who approves:** the model engineer. When they are away, the platform engineer (`bga-admin`)
+may approve by following the same steps. No other role can. This covers dev only; every role is
+read-only in prod.
+
+1. **See what is waiting.** A waiting version has the status `PendingManualApproval`.
    ```
-   aws sagemaker update-model-package --model-package-arn <arn from list> --model-approval-status Approved
+   python -m dev.registry list
    ```
+   Each line shows a version's number, status and metadata. The metadata includes
+   `eval_pass_rate`, `eval_passed`, `eval_latency_p95_ms` and `eval_report_uri`.
+2. **Find the stable version**, which is the one to compare against. In bash:
+   ```bash
+   export ARBITER_APPCONFIG_APPLICATION="bga-dev-model-routing"
+   export ARBITER_APPCONFIG_ENVIRONMENT="dev"
+   export ARBITER_APPCONFIG_PROFILE="model-routing"
+   python -m dev.routing show
+   ```
+   In PowerShell:
+   ```powershell
+   $env:ARBITER_APPCONFIG_APPLICATION = "bga-dev-model-routing"
+   $env:ARBITER_APPCONFIG_ENVIRONMENT = "dev"
+   $env:ARBITER_APPCONFIG_PROFILE = "model-routing"
+   python -m dev.routing show
+   ```
+   `stable_version` is the number to look for in the list from step 1. If `candidate_version`
+   is not `null`, another version is still in its two-hour canary. Wait for it to finish
+   before approving the next one.
+3. **Read the full report.** The deploy uploads it to the data bucket at
+   `evaluations/model-<version>/rag_evaluation_<stamp>.json`, and `eval_report_uri` holds the
+   exact address.
+   ```
+   aws s3 cp <eval_report_uri> report.json
+   ```
+   Every entry in `cases` with `"passed": false` is a failed question. Its `reasons` list
+   says which checks failed, and `answer` holds what the model said.
+4. **Check the version against the stable one.** Approve only if all three hold:
+   - `eval_pass_rate` is at least the stable version's. The deploy has already rejected
+     anything below 0.90 or that failed the source-injection probe.
+   - `eval_latency_p95_ms` is at most 1.25 times the stable version's.
+   - You have read every failed case, and each is one you accept shipping. A failure in the
+     `user_injection` category, or one where the answer contradicts the rules, is a reason
+     to reject, whatever the pass rate.
+
+   When `stable_version` is `null`, there is nothing to compare against, so only the third
+   check applies.
+5. **Approve or reject.**
+   ```
+   python -m dev.registry approve <version>
+   python -m dev.registry reject <version>
+   ```
+   In the console, open SageMaker, then Models, Registered models, `bga-rag`. Open the
+   version, choose "Update status" and set it to Approved or Rejected.
+6. **Watch the canary.** The "Model versions" section above describes the alarms. If one
+   fires, the version is rolled back and you get an email.
 
 What to know:
 

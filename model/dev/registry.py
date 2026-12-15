@@ -5,10 +5,11 @@ Run from the model/ folder:
     python -m dev.registry register --top-k 8 --note "wider retrieval"
     python -m dev.registry list
     python -m dev.registry record 2 ../evaluation/evaluation_results/rag_evaluation_<stamp>.json
+    python -m dev.registry approve 2
 
 register stores every setting, so a version keeps meaning the same thing when
-the defaults in config.py change. A new version waits for approval; approve it
-in the SageMaker console or with `aws sagemaker update-model-package`.
+the defaults in config.py change. A new version waits for approval; the README's
+"Approve a version" section says what to check before running approve.
 """
 
 import argparse
@@ -42,6 +43,9 @@ def main():
 
     reject = commands.add_parser("reject", help="mark a failed candidate as rejected")
     reject.add_argument("version", type=int)
+
+    approve = commands.add_parser("approve", help="approve a version, which starts its canary")
+    approve.add_argument("version", type=int)
 
     args = parser.parse_args()
     if args.command == "register":
@@ -80,6 +84,9 @@ def main():
             metrics["eval_report_uri"] = args.report_uri
         registry.record(args.version, metrics)
         print(f"Recorded on version {args.version}: {metrics}")
+    elif args.command == "approve":
+        registry.set_approval(args.version, "Approved")
+        print(f"Approved version {args.version}")
     else:
         registry.set_approval(args.version, "Rejected")
         print(f"Rejected version {args.version}")
