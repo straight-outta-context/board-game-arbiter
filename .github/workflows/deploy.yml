@@ -103,9 +103,9 @@ jobs:
           fi
 
       # Compares every commit the push brought in, not only the last one. Frontend-only
-      # pushes skip model release; any change outside frontend runs it. A run started by
-      # hand, or a push with no earlier commit to compare against, always evaluates.
-      - name: Detect non-frontend changes
+      # Pushes publish a model candidate only when model or evaluation inputs changed. A
+      # run started by hand, or a push with no earlier commit to compare against, evaluates.
+      - name: Detect model or evaluation changes
         id: model_changes
         shell: bash
         env:
@@ -114,8 +114,10 @@ jobs:
           if [ -z "$PUSH_START" ] || ! git cat-file -e "$PUSH_START^{commit}" 2>/dev/null; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            NON_FRONTEND_CHANGES=$(git diff --name-only "$PUSH_START" HEAD | grep -Ev '^frontend/' || true)
-            if [ -n "$NON_FRONTEND_CHANGES" ]; then
+            MODEL_CHANGES=$(git diff --name-only "$PUSH_START" HEAD | \
+              grep -E '^(model/(arbiter|dev)/|model/requirements[^/]*\.txt$|evaluation/)' | \
+              grep -Ev '(^|/)README\.md$|^evaluation/evaluation_results/' || true)
+            if [ -n "$MODEL_CHANGES" ]; then
               echo "changed=true" >> "$GITHUB_OUTPUT"
             else
               echo "changed=false" >> "$GITHUB_OUTPUT"

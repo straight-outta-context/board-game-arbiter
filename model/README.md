@@ -151,9 +151,10 @@ for the API, and `data_pipeline/build_lambda.py` packages `model/arbiter/` for t
 
 ## Model versions
 
-A deploy to `dev` or `main` checks whether any commit in the push changed something outside
-`frontend/`. A deploy started by hand always counts as a change.
-When something changed, the deploy publishes a Bedrock managed-prompt version, registers it with
+A deploy to `dev` or `main` checks whether any commit in the push changed model code, model
+requirements, or evaluation inputs. Documentation-only, infrastructure-only, and frontend-only
+pushes skip the model release. A deploy started by hand always counts as a change.
+When a model input changed, the deploy publishes a Bedrock managed-prompt version, registers it with
 its Git commit and prompt hash, runs evaluation, uploads the report to S3, and leaves a passing
 version at `PendingManualApproval`. A failing version is
 marked `Rejected`. Approval starts a Step Functions workflow that introduces the version as a
@@ -288,7 +289,11 @@ Then sign in with `aws sso login --profile bga-model-approver` and set `AWS_PROF
 What to know:
 
 - **Trying a version anywhere:** set `ARBITER_MODEL_VERSION` to an exact version before `dev.ask`, `dev.local_api` or the harness.
-- **A new prompt:** edit the source template in `config.py`; CI snapshots it as a new immutable Bedrock managed-prompt version.
+- **A new prompt:** edit the source template in `config.py`; CI reuses an existing immutable
+  Bedrock version when its prompt hash matches. Otherwise it creates a version. If the prompt has
+  reached Bedrock's version quota, CI deletes its oldest version and retries once. A registry
+  version that names the deleted prompt ARN can no longer run, so the oldest model versions are
+  not permanent rollback points.
 - **A different answer model:** `--answer-model-id <id>`. The `bga-model-eng` role may call only Haiku 4.5, so another model must first be allowed in `infra/org/identity_center.tf`.
 - **The embedding model is not part of a version.** Changing it means a new index and re-indexing every chunk.
 - **The deployed API uses AppConfig.** Before the first promotion it uses compiled defaults; afterward it loads exact stable/candidate registry versions.
