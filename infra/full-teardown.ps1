@@ -125,7 +125,7 @@ try {
     foreach ($ENV_NAME in @('dev', 'prod')) {
       Test-Command { gh api -X DELETE "repos/$REPO/environments/$ENV_NAME" } | Out-Null
     }
-    foreach ($NAME in @('AWS_REGION', 'TF_STATE_BUCKET', 'PLATFORM_ENGINEER', 'MONTHLY_BUDGET_USD')) {
+    foreach ($NAME in @('AWS_REGION', 'TF_STATE_BUCKET', 'PLATFORM_ENGINEER', 'MONTHLY_BUDGET_USD', 'MODEL_ENGINEERS')) {
       Test-Command { gh variable delete $NAME --repo $REPO } | Out-Null
     }
     Test-Command { gh secret delete ALERT_EMAIL --repo $REPO } | Out-Null

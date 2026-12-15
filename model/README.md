@@ -204,9 +204,35 @@ one model package per version. Run these from the `model/` folder, signed in as 
 Approving is the decision about what users see: an approved version gets 10% of requests, and
 two hours later it becomes the stable version unless an alarm fires.
 
-**Who approves:** the model engineer. When they are away, the platform engineer (`bga-admin`)
-may approve by following the same steps. No other role can. This covers dev only; every role is
-read-only in prod.
+**Who approves:** the model engineer. When they are away, the platform engineer may approve by
+following the same steps. No other role can, unless the platform engineer allows it. The
+`approves_models` field in `infra/org/terraform.tfvars` decides who else may, and the
+Approve model workflow enforces it: it runs only for the platform engineer and the GitHub
+users in the `MODEL_ENGINEERS` variable, which `infra/setup.sh` sets from that field and
+`github_username`. The same people get `bga-model-approver` in prod.
+
+**The quickest way** is the Approve model workflow in GitHub Actions, which needs no AWS
+sign-in for listing or approving. Open the Actions tab, choose Approve model, then Run
+workflow. Under "Use workflow from", pick `dev` for dev or `main` for prod, then pick the same
+environment.
+
+- Run it first with the version left empty. It changes nothing. Its summary lists every
+  waiting version with its evaluation results, next to the stable version and any version
+  still in its canary, which covers steps 1 and 2 below. Each deploy's summary also links
+  to the workflow with the new version's number.
+- Read the reports and check the version as in steps 3 and 4. Reading a report needs an
+  AWS sign-in, and read-only access is enough in either account.
+- Run it again with the version number to approve it. It refuses a version that is not
+  `PendingManualApproval`, and any version while another is still in its canary. It only
+  approves, so reject with the command or the console in step 5.
+
+**From the command line**, follow every step below from the `model/` folder. In dev, sign in
+with `bga-model-eng` or `bga-admin`. In prod, sign in with `bga-model-approver`, which is
+read-only apart from approving or rejecting a version and reading the routing, and replace
+`dev` with `prod` in step 2. To set up a prod profile, run `aws configure sso` again, pick the
+prod account and the `bga-model-approver` role, and name the profile `bga-model-approver`.
+Then sign in with `aws sso login --profile bga-model-approver` and set `AWS_PROFILE` to
+`bga-model-approver`, the same way "Run it locally" sets it to `bga-model-eng`.
 
 1. **See what is waiting.** A waiting version has the status `PendingManualApproval`.
    ```
@@ -256,6 +282,7 @@ read-only in prod.
    ```
    In the console, open SageMaker, then Models, Registered models, `bga-rag`. Open the
    version, choose "Update status" and set it to Approved or Rejected.
+
 6. **Watch the canary.** The "Model versions" section above describes the alarms. If one
    fires, the version is rolled back and you get an email.
 

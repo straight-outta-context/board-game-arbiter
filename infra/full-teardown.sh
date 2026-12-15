@@ -80,7 +80,7 @@ if [[ -n "$REPO" ]]; then
   for ENV in dev prod; do
     gh api -X DELETE "repos/$REPO/environments/$ENV" > /dev/null 2>&1 || true
   done
-  for NAME in AWS_REGION TF_STATE_BUCKET PLATFORM_ENGINEER MONTHLY_BUDGET_USD; do
+  for NAME in AWS_REGION TF_STATE_BUCKET PLATFORM_ENGINEER MONTHLY_BUDGET_USD MODEL_ENGINEERS; do
     gh variable delete "$NAME" --repo "$REPO" > /dev/null 2>&1 || true
   done
   gh secret delete ALERT_EMAIL --repo "$REPO" > /dev/null 2>&1 || true

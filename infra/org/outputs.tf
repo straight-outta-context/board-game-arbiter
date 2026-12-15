@@ -20,3 +20,13 @@ output "role_alert_emails" {
   }
   sensitive = true
 }
+
+# setup.sh saves this as the MODEL_ENGINEERS GitHub variable. The Approve model workflow
+# only runs for these GitHub users and the platform engineer. It lists everyone in
+# local.model_approvers, in identity_center.tf, who has a github_username.
+output "model_engineers" {
+  value = [
+    for member in values(local.model_approvers) : member.github_username
+    if member.github_username != null
+  ]
+}

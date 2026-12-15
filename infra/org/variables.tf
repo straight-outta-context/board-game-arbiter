@@ -31,12 +31,20 @@ variable "admin_user_name" {
 }
 
 variable "team_members" {
-  description = "Team members to create in IAM Identity Center. The key is their username. role is model-eng, data-eng, or frontend-eng."
+  description = <<-EOT
+    Team members to create in IAM Identity Center. The key is their username. role is
+    model-eng, data-eng, or frontend-eng. github_username is optional and only needed to
+    run the Approve model workflow. approves_models says whether someone may approve model
+    versions, with the workflow and with bga-model-approver in prod. Leave it out to allow
+    only model-eng.
+  EOT
   type = map(object({
-    email      = string
-    first_name = string
-    last_name  = string
-    role       = string
+    email           = string
+    first_name      = string
+    last_name       = string
+    role            = string
+    github_username = optional(string)
+    approves_models = optional(bool)
   }))
   default = {}
 

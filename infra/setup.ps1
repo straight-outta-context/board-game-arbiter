@@ -129,7 +129,10 @@ try {
       do {
         $ROLE = Ask '  Role (model-eng, data-eng, or frontend-eng)'
       } until ($ROLE -in @('model-eng', 'data-eng', 'frontend-eng'))
-      $TEAM += "  `"$USERNAME`" = { email = `"$EMAIL`", first_name = `"$FIRST`", last_name = `"$LAST`", role = `"$ROLE`" }`n"
+      $GITHUB_USER = Ask '  GitHub username, or leave empty'
+      $GITHUB_FIELD = ''
+      if ($GITHUB_USER) { $GITHUB_FIELD = ", github_username = `"$GITHUB_USER`"" }
+      $TEAM += "  `"$USERNAME`" = { email = `"$EMAIL`", first_name = `"$FIRST`", last_name = `"$LAST`", role = `"$ROLE`"$GITHUB_FIELD }`n"
     }
 
     Write-Host ''
@@ -157,7 +160,8 @@ admin_user_name    = "$ADMIN_USER"
 budget_alert_email = "$BUDGET_EMAIL"
 budget_limit_usd   = $BUDGET_LIMIT
 
-# Role is model-eng, data-eng, or frontend-eng.
+# Role is model-eng, data-eng, or frontend-eng. github_username is optional. To let
+# someone outside model-eng approve model versions, add approves_models = true.
 team_members = {
 $TEAM}
 
@@ -241,6 +245,9 @@ github_repo = "$GITHUB_REPO"
   # Each teammate also gets the alarms for their role, grouped by role in org/outputs.tf.
   $ROLE_EMAILS = (Invoke-Checked { terraform -chdir=org output -json role_alert_emails }) -join ''
   Invoke-Checked { gh secret set ROLE_ALERT_EMAILS --repo $REPO --body $ROLE_EMAILS } | Out-Null
+  # GitHub users who may run the Approve model workflow, besides the platform engineer.
+  $MODEL_ENGINEERS = (Invoke-Checked { terraform -chdir=org output -json model_engineers }) -join ''
+  Invoke-Checked { gh variable set MODEL_ENGINEERS --repo $REPO --body $MODEL_ENGINEERS } | Out-Null
 
   # One GitHub environment for each AWS environment. Each only accepts deploys from its
   # own branch.

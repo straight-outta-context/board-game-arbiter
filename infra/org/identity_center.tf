@@ -24,6 +24,15 @@ locals {
 
   dev_account_id  = aws_organizations_account.env["dev"].id
   prod_account_id = aws_organizations_account.env["prod"].id
+
+  # Teammates who may approve model versions: everyone with the model-eng role, unless
+  # their approves_models is false, plus anyone whose approves_models is true. They get
+  # bga-model-approver in prod, and outputs.tf lists their GitHub usernames for the
+  # Approve model workflow.
+  model_approvers = {
+    for username, member in var.team_members : username => member
+    if coalesce(member.approves_models, member.role == "model-eng")
+  }
 }
 
 # Permission sets. These show up as roles when someone signs in through the access portal.
@@ -45,8 +54,9 @@ resource "aws_ssoadmin_managed_policy_attachment" "eng" {
   managed_policy_arn = each.value.policy
 }
 
-# Extra permissions some roles need in the dev account, on top of read-only. Prod
-# stays read-only for everyone, so these only point at the dev account. The bucket
+# Extra permissions some roles need in the dev account, on top of read-only. These only
+# point at the dev account. Prod's one exception, model approval, is in
+# bga-model-approver below. The bucket
 # names must match the ones in infra/modules/app/.
 
 locals {
@@ -161,7 +171,7 @@ resource "aws_ssoadmin_permission_set_inline_policy" "eng" {
   inline_policy      = each.value
 }
 
-# Everyone, including the platform engineer, gets this in prod.
+# Every engineering group gets this in prod.
 resource "aws_ssoadmin_permission_set" "readonly" {
   name             = "bga-readonly"
   description      = "Board Game Arbiter read-only access, used for prod"
@@ -173,6 +183,45 @@ resource "aws_ssoadmin_managed_policy_attachment" "readonly" {
   instance_arn       = local.instance_arn
   permission_set_arn = aws_ssoadmin_permission_set.readonly.arn
   managed_policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+}
+
+# Everyone in local.model_approvers and the platform engineer get this in prod, on top of
+# read-only. It adds only what approving a model version needs: reading which version is stable,
+# and changing a version's approval status, which starts its canary.
+resource "aws_ssoadmin_permission_set" "model_approver" {
+  name             = "bga-model-approver"
+  description      = "Board Game Arbiter read-only access plus model approval, used for prod"
+  instance_arn     = local.instance_arn
+  session_duration = "PT8H"
+}
+
+resource "aws_ssoadmin_managed_policy_attachment" "model_approver" {
+  instance_arn       = local.instance_arn
+  permission_set_arn = aws_ssoadmin_permission_set.model_approver.arn
+  managed_policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+}
+
+data "aws_iam_policy_document" "model_approver" {
+  # Read-only access already covers listing and describing versions.
+  statement {
+    sid       = "ApproveOrRejectModelVersions"
+    actions   = ["sagemaker:UpdateModelPackage"]
+    resources = ["arn:aws:sagemaker:${var.region}:${local.prod_account_id}:model-package/bga-rag/*"]
+  }
+
+  # Reading the routing, with dev.routing show, to find the stable version to compare
+  # against. Changing the routing stays with the canary workflow.
+  statement {
+    sid       = "ReadModelRouting"
+    actions   = ["appconfig:StartConfigurationSession", "appconfig:GetLatestConfiguration"]
+    resources = ["arn:aws:appconfig:${var.region}:${local.prod_account_id}:application/*"]
+  }
+}
+
+resource "aws_ssoadmin_permission_set_inline_policy" "model_approver" {
+  instance_arn       = local.instance_arn
+  permission_set_arn = aws_ssoadmin_permission_set.model_approver.arn
+  inline_policy      = data.aws_iam_policy_document.model_approver.json
 }
 
 # One group per engineering role, and the team members in them.
@@ -235,7 +284,20 @@ resource "aws_ssoadmin_account_assignment" "eng_prod" {
   target_id          = local.prod_account_id
 }
 
-# The platform engineer gets bga-admin (made by hand) in dev and read-only in prod.
+# Each teammate who may approve model versions also gets bga-model-approver in prod.
+resource "aws_ssoadmin_account_assignment" "approver_prod" {
+  for_each = local.model_approvers
+
+  instance_arn       = local.instance_arn
+  permission_set_arn = aws_ssoadmin_permission_set.model_approver.arn
+  principal_type     = "USER"
+  principal_id       = aws_identitystore_user.member[each.key].user_id
+  target_type        = "AWS_ACCOUNT"
+  target_id          = local.prod_account_id
+}
+
+# The platform engineer gets bga-admin (made by hand) in dev and bga-model-approver in
+# prod, so they can approve a model version when the model engineer is away.
 
 data "aws_ssoadmin_permission_set" "admin" {
   instance_arn = local.instance_arn
@@ -264,7 +326,7 @@ resource "aws_ssoadmin_account_assignment" "admin_dev" {
 
 resource "aws_ssoadmin_account_assignment" "admin_prod" {
   instance_arn       = local.instance_arn
-  permission_set_arn = aws_ssoadmin_permission_set.readonly.arn
+  permission_set_arn = aws_ssoadmin_permission_set.model_approver.arn
   principal_type     = "USER"
   principal_id       = data.aws_identitystore_user.admin.user_id
   target_type        = "AWS_ACCOUNT"

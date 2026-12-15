@@ -189,6 +189,8 @@ jobs:
             echo "Prompt: \`$PROMPT_ARN\`"
             echo
             echo "Report: \`$REPORT_URI\`"
+            echo
+            echo "To approve it, run the [Approve model workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/approve-model.yml) from the \`$GITHUB_REF_NAME\` branch with environment \`$ENVIRONMENT\` and version \`$VERSION\`."
           } >> "$GITHUB_STEP_SUMMARY"
           trap - EXIT
 
