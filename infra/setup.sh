@@ -117,7 +117,7 @@ budget_alert_email = "$BUDGET_EMAIL"
 budget_limit_usd   = $BUDGET_LIMIT
 
 # Role is model-eng, data-eng, or frontend-eng. github_username is optional. To let
-# someone outside model-eng run the Approve model workflow, add approves_models = true.
+# someone outside model-eng approve model versions, add approves_models = true.
 team_members = {
 ${TEAM}}
 EOF

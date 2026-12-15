@@ -24,6 +24,15 @@ locals {
 
   dev_account_id  = aws_organizations_account.env["dev"].id
   prod_account_id = aws_organizations_account.env["prod"].id
+
+  # Teammates who may approve model versions: everyone with the model-eng role, unless
+  # their approves_models is false, plus anyone whose approves_models is true. They get
+  # bga-model-approver in prod, and outputs.tf lists their GitHub usernames for the
+  # Approve model workflow.
+  model_approvers = {
+    for username, member in var.team_members : username => member
+    if coalesce(member.approves_models, member.role == "model-eng")
+  }
 }
 
 # Permission sets. These show up as roles when someone signs in through the access portal.
@@ -162,7 +171,7 @@ resource "aws_ssoadmin_permission_set_inline_policy" "eng" {
   inline_policy      = each.value
 }
 
-# Everyone without bga-model-approver gets this in prod.
+# Every engineering group gets this in prod.
 resource "aws_ssoadmin_permission_set" "readonly" {
   name             = "bga-readonly"
   description      = "Board Game Arbiter read-only access, used for prod"
@@ -176,8 +185,8 @@ resource "aws_ssoadmin_managed_policy_attachment" "readonly" {
   managed_policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
-# The model engineer and the platform engineer get this in prod instead of read-only.
-# It adds only what approving a model version needs: reading which version is stable,
+# Everyone in local.model_approvers and the platform engineer get this in prod, on top of
+# read-only. It adds only what approving a model version needs: reading which version is stable,
 # and changing a version's approval status, which starts its canary.
 resource "aws_ssoadmin_permission_set" "model_approver" {
   name             = "bga-model-approver"
@@ -251,8 +260,7 @@ resource "aws_identitystore_group_membership" "member" {
   member_id         = aws_identitystore_user.member[each.key].user_id
 }
 
-# Engineering groups get their own role in dev. In prod the model engineers get
-# bga-model-approver and everyone else gets read-only.
+# Engineering groups get their own role in dev and read-only in prod.
 
 resource "aws_ssoadmin_account_assignment" "eng_dev" {
   for_each = local.eng_roles
@@ -269,9 +277,21 @@ resource "aws_ssoadmin_account_assignment" "eng_prod" {
   for_each = local.eng_roles
 
   instance_arn       = local.instance_arn
-  permission_set_arn = each.key == "model-eng" ? aws_ssoadmin_permission_set.model_approver.arn : aws_ssoadmin_permission_set.readonly.arn
+  permission_set_arn = aws_ssoadmin_permission_set.readonly.arn
   principal_type     = "GROUP"
   principal_id       = aws_identitystore_group.eng[each.key].group_id
+  target_type        = "AWS_ACCOUNT"
+  target_id          = local.prod_account_id
+}
+
+# Each teammate who may approve model versions also gets bga-model-approver in prod.
+resource "aws_ssoadmin_account_assignment" "approver_prod" {
+  for_each = local.model_approvers
+
+  instance_arn       = local.instance_arn
+  permission_set_arn = aws_ssoadmin_permission_set.model_approver.arn
+  principal_type     = "USER"
+  principal_id       = aws_identitystore_user.member[each.key].user_id
   target_type        = "AWS_ACCOUNT"
   target_id          = local.prod_account_id
 }

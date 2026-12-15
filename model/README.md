@@ -206,9 +206,10 @@ two hours later it becomes the stable version unless an alarm fires.
 
 **Who approves:** the model engineer. When they are away, the platform engineer may approve by
 following the same steps. No other role can, unless the platform engineer allows it. The
-Approve model workflow enforces this: it runs only for the platform engineer and the GitHub
-users in the `MODEL_ENGINEERS` variable, which `infra/setup.sh` sets from the
-`github_username` and `approves_models` fields in `infra/org/terraform.tfvars`.
+`approves_models` field in `infra/org/terraform.tfvars` decides who else may, and the
+Approve model workflow enforces it: it runs only for the platform engineer and the GitHub
+users in the `MODEL_ENGINEERS` variable, which `infra/setup.sh` sets from that field and
+`github_username`. The same people get `bga-model-approver` in prod.
 
 **The quickest way** is the Approve model workflow in GitHub Actions, which needs no AWS
 sign-in for listing or approving. Open the Actions tab, choose Approve model, then Run

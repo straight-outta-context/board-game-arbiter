@@ -34,8 +34,9 @@ variable "team_members" {
   description = <<-EOT
     Team members to create in IAM Identity Center. The key is their username. role is
     model-eng, data-eng, or frontend-eng. github_username is optional and only needed to
-    run the Approve model workflow. approves_models lets someone run it whatever their
-    role; leave it out to allow only model-eng.
+    run the Approve model workflow. approves_models says whether someone may approve model
+    versions, with the workflow and with bga-model-approver in prod. Leave it out to allow
+    only model-eng.
   EOT
   type = map(object({
     email           = string
