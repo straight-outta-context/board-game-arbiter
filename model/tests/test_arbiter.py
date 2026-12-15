@@ -219,7 +219,7 @@ def test_baseline_skips_retrieval_and_returns_no_sources(fake_backend):
 
 
 def test_list_games_returns_display_names():
-    assert answer.list_games() == ["Catan", "Ticket to Ride: Europe"]
+    assert answer.list_games() == ["Catan", "Ticket to Ride: Europe", "Warhammer"]
 
 
 # --- monitoring log ---------------------------------------------------------

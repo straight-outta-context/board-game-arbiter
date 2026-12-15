@@ -47,7 +47,7 @@ answer_question("Catan", "Can a player win during the special building phase?")
 # {"game_name": "Catan", "answer": "...", "sources": [{...}, ...]}
 
 list_games()
-# ["Catan", "Ticket to Ride: Europe"]
+# ["Catan", "Ticket to Ride: Europe", "Warhammer"]
 ```
 
 What to know:

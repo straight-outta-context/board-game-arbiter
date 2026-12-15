@@ -10,7 +10,7 @@ get:
           schema:
             $ref: ../components/schemas.yaml#/GamesResponse
           example:
-            games: [Catan, Ticket to Ride, Wingspan]
+            games: [Catan, "Ticket to Ride: Europe", Warhammer]
     "500":
       $ref: ../components/responses.yaml#/InternalError
 
