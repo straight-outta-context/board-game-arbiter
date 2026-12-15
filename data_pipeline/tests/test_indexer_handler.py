@@ -46,6 +46,66 @@ def test_indexes_only_this_documents_chunk_file(indexed):
     assert [c["chunk_id"] for c in indexed["written"]] == ["c1", "c2"]
 
 
+def test_queue_worker_completes_waiting_workflow(indexed, monkeypatch):
+    class FakeStepFunctions:
+        def __init__(self):
+            self.success = []
+            self.failure = []
+
+        def send_task_success(self, **kwargs):
+            self.success.append(kwargs)
+
+        def send_task_failure(self, **kwargs):
+            self.failure.append(kwargs)
+
+    client = FakeStepFunctions()
+    monkeypatch.setattr(indexer_handler, "_stepfunctions_client", lambda: client)
+    message = {**event(), "task_token": "token-test"}
+
+    result = indexer_handler.lambda_handler(
+        {"Records": [{"body": json.dumps(message)}]}, None
+    )
+
+    assert result == {"batchItemFailures": []}
+    assert indexed["paths"] == ["s3://test-bucket/chunks/doc_test.jsonl"]
+    assert client.success == [{
+        "taskToken": "token-test",
+        "output": json.dumps({"document_id": "doc_test", "status": "indexed", "indexed_count": 2}),
+    }]
+    assert client.failure == []
+
+
+def test_queue_worker_reports_indexing_failure_to_workflow(indexed, monkeypatch):
+    class FakeStepFunctions:
+        def __init__(self):
+            self.failure = []
+
+        def send_task_success(self, **kwargs):
+            raise AssertionError("failed indexing must not report success")
+
+        def send_task_failure(self, **kwargs):
+            self.failure.append(kwargs)
+
+    def fail_indexing(chunks):
+        raise RuntimeError("Bedrock throttled")
+
+    client = FakeStepFunctions()
+    monkeypatch.setattr(indexer_handler, "index_chunks", fail_indexing)
+    monkeypatch.setattr(indexer_handler, "_stepfunctions_client", lambda: client)
+    message = {**event(), "task_token": "token-test"}
+
+    result = indexer_handler.lambda_handler(
+        {"Records": [{"body": json.dumps(message)}]}, None
+    )
+
+    assert result == {"batchItemFailures": []}
+    assert client.failure == [{
+        "taskToken": "token-test",
+        "error": "RuntimeError",
+        "cause": "Bedrock throttled",
+    }]
+
+
 def test_bucket_defaults_to_configured_bucket(indexed):
     payload = event()
     del payload["bucket"]
