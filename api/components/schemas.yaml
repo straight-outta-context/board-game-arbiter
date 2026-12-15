@@ -161,6 +161,19 @@ UploadDocumentResponse:
       type: string
       enum: [processing]
 
+DocumentStatusResponse:
+  type: object
+  additionalProperties: false
+  required: [document_id, status, finished]
+  properties:
+    document_id:
+      type: string
+    status:
+      type: string
+      enum: [running, succeeded, failed, timed_out, aborted, pending_redrive]
+    finished:
+      type: boolean
+
 ErrorResponse:
   type: object
   additionalProperties: false

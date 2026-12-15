@@ -4,9 +4,10 @@ locals {
   model_source_dir = abspath("${path.module}/../../../../model")
 
   all_functions = {
-    chat      = { handler = "handlers.chat.lambda_handler", route_key = "POST /v1/chat" }
-    games     = { handler = "handlers.games.lambda_handler", route_key = "GET /v1/games" }
-    documents = { handler = "handlers.documents.lambda_handler", route_key = "POST /v1/documents" }
+    chat            = { handler = "handlers.chat.lambda_handler", route_key = "POST /v1/chat" }
+    games           = { handler = "handlers.games.lambda_handler", route_key = "GET /v1/games" }
+    documents       = { handler = "handlers.documents.lambda_handler", route_key = "POST /v1/documents" }
+    document_status = { handler = "handlers.document_status.lambda_handler", route_key = "GET /v1/documents/{document_id}" }
   }
   functions = {
     for name, function in local.all_functions : name => function

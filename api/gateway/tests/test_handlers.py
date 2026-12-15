@@ -7,6 +7,7 @@ import pytest
 from app import lambda_handler as gateway_handler
 from handlers.chat import lambda_handler as chat_handler
 from handlers.documents import lambda_handler as documents_handler
+from handlers.document_status import lambda_handler as document_status_handler
 from handlers.games import lambda_handler as games_handler
 
 
@@ -296,9 +297,90 @@ def test_document_rejects_inverted_player_count():
     assert result["statusCode"] == 400
 
 
+@pytest.mark.parametrize(
+    "workflow_status,finished",
+    [("RUNNING", False), ("SUCCEEDED", True), ("FAILED", True)],
+)
+def test_document_status_reports_whether_processing_finished(
+    monkeypatch, workflow_status, finished
+):
+    document_id = "doc_" + "a" * 32
+    calls = {}
+
+    class Client:
+        def describe_execution(self, **kwargs):
+            calls.update(kwargs)
+            return {"status": workflow_status}
+
+    monkeypatch.setenv(
+        "BGA_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:123:stateMachine:test"
+    )
+    monkeypatch.setattr("handlers.document_status._aws_client", lambda service: Client())
+    result = document_status_handler(
+        {"pathParameters": {"document_id": document_id}}, CONTEXT
+    )
+
+    assert result["statusCode"] == 200
+    assert decoded(result) == {
+        "document_id": document_id,
+        "status": workflow_status.lower(),
+        "finished": finished,
+    }
+    assert calls["executionArn"] == (
+        f"arn:aws:states:us-east-1:123:execution:test:{document_id}"
+    )
+
+
+def test_document_status_rejects_invalid_document_id():
+    result = document_status_handler(
+        {"pathParameters": {"document_id": "not-a-document"}}, CONTEXT
+    )
+    assert result["statusCode"] == 400
+
+
+def test_document_status_returns_not_found_for_unknown_document(monkeypatch):
+    class ExecutionDoesNotExist(Exception):
+        response = {"Error": {"Code": "ExecutionDoesNotExist"}}
+
+    class Client:
+        def describe_execution(self, **kwargs):
+            raise ExecutionDoesNotExist()
+
+    monkeypatch.setenv(
+        "BGA_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:123:stateMachine:test"
+    )
+    monkeypatch.setattr("handlers.document_status._aws_client", lambda service: Client())
+    result = document_status_handler(
+        {"pathParameters": {"document_id": "doc_" + "d" * 32}}, CONTEXT
+    )
+    assert result["statusCode"] == 404
+    assert decoded(result)["error"]["code"] == "DOCUMENT_NOT_FOUND"
+
+
 def test_gateway_routes_http_api_event():
     result = gateway_handler(
         {"routeKey": "GET /v1/games", "body": None}, CONTEXT
+    )
+    assert result["statusCode"] == 200
+
+
+def test_gateway_routes_document_status(monkeypatch):
+    document_id = "doc_" + "b" * 32
+
+    class Client:
+        def describe_execution(self, **kwargs):
+            return {"status": "RUNNING"}
+
+    monkeypatch.setenv(
+        "BGA_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:123:stateMachine:test"
+    )
+    monkeypatch.setattr("handlers.document_status._aws_client", lambda service: Client())
+    result = gateway_handler(
+        {
+            "routeKey": "GET /v1/documents/{document_id}",
+            "pathParameters": {"document_id": document_id},
+        },
+        CONTEXT,
     )
     assert result["statusCode"] == 200
 

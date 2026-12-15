@@ -12,4 +12,6 @@ paths:
     $ref: ./paths/games.yaml
   /documents:
     $ref: ./paths/documents.yaml
+  /documents/{document_id}:
+    $ref: ./paths/document-status.yaml
 
