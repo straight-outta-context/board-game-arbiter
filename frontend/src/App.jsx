@@ -33,6 +33,24 @@ async function apiRequest(baseUrl, path, options = {}) {
   return data;
 }
 
+const DOCUMENT_STATUS_POLL_INTERVAL_MS = 2000;
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function waitForDocumentProcessing(baseUrl, documentId, onStatus) {
+  while (true) {
+    const data = await apiRequest(
+      baseUrl,
+      `/v1/documents/${encodeURIComponent(documentId)}`,
+    );
+    onStatus(data);
+    if (data.finished) return data;
+    await wait(DOCUMENT_STATUS_POLL_INTERVAL_MS);
+  }
+}
+
 function errorStatus(error) {
   return {
     type: "error",
@@ -139,8 +157,31 @@ export default function App() {
     body.append("file", fields.get("file"));
     try {
       const data = await apiRequest(apiUrl, "/v1/documents", { method: "POST", body });
-      setUploadStatus({ type: "success", message: `Accepted: ${data.document_id} (${data.status})` });
       form.reset();
+      setUploadStatus({
+        type: "loading",
+        message: `Processing ${data.document_id}…`,
+      });
+      const result = await waitForDocumentProcessing(
+        apiUrl,
+        data.document_id,
+        (status) => setUploadStatus({
+          type: "loading",
+          message: `Processing ${status.document_id} (${status.status})…`,
+        }),
+      );
+      if (result.status === "succeeded") {
+        setUploadStatus({
+          type: "success",
+          message: `Ready: ${result.document_id}`,
+        });
+      } else {
+        setUploadStatus({
+          type: "error",
+          message: `Processing ${result.status}: ${result.document_id}`,
+          payload: result,
+        });
+      }
     } catch (error) {
       setUploadStatus(errorStatus(error));
     } finally {
@@ -217,7 +258,7 @@ export default function App() {
         <article className="card upload-card">
           <span className="card-number">02</span>
           <h2>Add a rulebook</h2>
-          <p className="muted">Upload a PDF and its source details for processing.</p>
+          <p className="muted">Upload a PDF and its source details. This page will wait until processing finishes.</p>
           <form onSubmit={uploadDocument}>
             <label htmlFor="uploadGame">Game name</label>
             <input id="uploadGame" name="game_name" list="game-options" placeholder="Game title" required />
@@ -237,12 +278,12 @@ export default function App() {
             <label htmlFor="sourceUrl">Source URL</label>
             <input id="sourceUrl" name="source_url" type="url" placeholder="https://… (optional)" />
             <label className="file-picker" htmlFor="file"><span>Choose PDF</span><input id="file" name="file" type="file" accept="application/pdf,.pdf" required /></label>
-            <button type="submit" disabled={uploading}>{uploading ? "Uploading…" : "Upload rulebook"}</button>
+            <button type="submit" disabled={uploading}>{uploading ? "Processing…" : "Upload rulebook"}</button>
             <Status value={uploadStatus} />
           </form>
         </article>
       </section>
-      <footer>Board Game Arbiter · Three endpoints, one rules desk</footer>
+      <footer>Board Game Arbiter · Four endpoints, one rules desk</footer>
     </main>
   );
 }

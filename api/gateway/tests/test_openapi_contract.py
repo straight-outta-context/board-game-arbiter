@@ -9,6 +9,7 @@ import yaml
 
 from handlers.chat import lambda_handler as chat_handler
 from handlers.documents import lambda_handler as documents_handler
+from handlers.document_status import lambda_handler as document_status_handler
 from handlers.games import lambda_handler as games_handler
 from test_handlers import multipart
 
@@ -116,4 +117,20 @@ def test_error_response_matches_openapi_types():
     )
     assert result["statusCode"] == 400
     assert_matches("ErrorResponse", body(result))
+
+
+def test_document_status_response_matches_openapi_types(monkeypatch):
+    class Client:
+        def describe_execution(self, **kwargs):
+            return {"status": "SUCCEEDED"}
+
+    monkeypatch.setenv(
+        "BGA_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:123:stateMachine:test"
+    )
+    monkeypatch.setattr("handlers.document_status._aws_client", lambda service: Client())
+    result = document_status_handler(
+        {"pathParameters": {"document_id": "doc_" + "c" * 32}}, CONTEXT
+    )
+    assert result["statusCode"] == 200
+    assert_matches("DocumentStatusResponse", body(result))
 

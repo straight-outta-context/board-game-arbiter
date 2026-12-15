@@ -1,10 +1,13 @@
 # Board Game Arbiter frontend
 
-A small React/Vite client for all three API Gateway routes:
+A small React/Vite client for the API Gateway routes:
 
 - `GET /v1/games`
 - `POST /v1/chat`
 - `POST /v1/documents`
+- `GET /v1/documents/{document_id}`
+
+After an upload is accepted, the client polls the document status route every two seconds until processing succeeds or fails.
 
 ## Run locally
 

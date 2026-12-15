@@ -37,7 +37,6 @@ data "aws_iam_policy_document" "assume_role" {
       identifiers = ["lambda.amazonaws.com"]
     }
   }
-
 }
 
 resource "aws_iam_role" "this" {
@@ -104,6 +103,7 @@ data "aws_iam_policy_document" "model_access" {
     ]
     resources = ["*"]
   }
+
 }
 
 resource "aws_iam_role_policy" "model_access" {
@@ -123,6 +123,12 @@ data "aws_iam_policy_document" "raw_upload" {
     sid       = "StartIngestion"
     actions   = ["states:StartExecution"]
     resources = [var.state_machine_arn]
+  }
+
+  statement {
+    sid       = "ReadIngestionStatus"
+    actions   = ["states:DescribeExecution"]
+    resources = ["${replace(var.state_machine_arn, ":stateMachine:", ":execution:")}:*"]
   }
 }
 
