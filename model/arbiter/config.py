@@ -38,6 +38,8 @@ GROUNDED_RULES = (
     "- If only unofficial passages support the ruling, say it is an "
     "unofficial ruling.\n"
     "- List in used_passages the number of every passage your ruling relies on.\n"
+    "- For each used passage, return one short, exact verbatim quote from that passage in passage_excerpts. "
+    "Never paraphrase or alter the quote.\n"
     f"- If the passages do not answer the question, reply exactly \"{NO_RULING}\" "
     "and leave used_passages empty. Do not answer from memory."
 )
@@ -52,8 +54,19 @@ TOOL_CONFIG = {
                 "properties": {
                     "answer": {"type": "string"},
                     "used_passages": {"type": "array", "items": {"type": "integer"}},
+                    "passage_excerpts": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "passage_number": {"type": "integer"},
+                                "excerpt": {"type": "string"},
+                            },
+                            "required": ["passage_number", "excerpt"],
+                        },
+                    },
                 },
-                "required": ["answer", "used_passages"],
+                "required": ["answer", "used_passages", "passage_excerpts"],
             }},
         }
     }],
@@ -64,5 +77,5 @@ VECTOR_BUCKET = os.environ.get("ARBITER_VECTOR_BUCKET", "bga-dev-vectors")
 VECTOR_INDEX = os.environ.get("ARBITER_VECTOR_INDEX", "rules-chunks")
 TOP_K = int(os.environ.get("ARBITER_TOP_K", "5"))
 
-# game_id (Mae's chunks) -> display name (Cameron's API).
+# Maps each ingestion game ID to the display name returned by the API.
 GAMES = json.loads(Path(__file__).with_name("games.json").read_text(encoding="utf-8"))

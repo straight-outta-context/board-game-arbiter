@@ -28,7 +28,7 @@ def embed(text, bedrock=None):
 def retrieve(query, game_id, top_k=None, bedrock=None, vectors=None):
     """Return the chunks closest to the query, from this game only.
 
-    Each result has the shape Mae delivers (chunk_id, text, metadata) plus
+    Each result has the ingestion chunk shape (chunk_id, text, metadata) plus
     the search distance. The game filter runs inside the index, so a chunk
     from another game is never returned however well it matches.
     """

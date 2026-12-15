@@ -4,14 +4,14 @@ Takes the rule chunks from the data pipeline, embeds and stores them, and answer
 rules questions with citations for the API.
 
 ```
-chunks (Mae) -> index.py -> S3 vector index -> retrieve.py -> generate.py -> answer.py -> API (Cameron)
+ingestion chunks -> index.py -> S3 vector index -> retrieve.py -> generate.py -> answer.py -> chat API
 ```
 
 ## Start here
 
-You only need the part with your name on it. Questions go to Boston.
+Use the section for the component you are working on. The model backend is maintained in `model/arbiter/`.
 
-### Mae: indexing your chunks
+### Indexing pipeline chunks
 
 After your pipeline writes chunks to S3, one command embeds them and makes them searchable.
 Run it from the `model/` folder:
@@ -30,12 +30,12 @@ What to know:
 - **Nested values:** the index stores no nested objects. A `player_count` of `{"min": 3, "max": 4}` is stored as `"3-4"`; any other object is stored as its JSON text.
 - **Give it the `chunks/` prefix, not the bucket:** it reads every `.json` and `.jsonl` file under the prefix, and the files in `extracted/` are not chunks.
 - **Changed chunks:** re-run the command. A chunk with the same `chunk_id` replaces the old one.
-- **Removed chunks:** a chunk you delete from S3 stays in the index. Tell Boston if you need one taken out.
+- **Removed chunks:** deleting a chunk from S3 does not remove its vector. Delete the corresponding vector from the index if it should no longer be searchable.
 - **New games:** for now the game's `game_id` must be listed in `arbiter/games.json`, or the run stops. Add a line there (`"game-id": "Display Name"`) when you add a game.
 - **Permissions:** whatever runs the command must be able to read your bucket, call Titan Embed v2 on Bedrock, and write to the vector bucket.
 - **Which index:** it writes to the vector bucket named in `ARBITER_VECTOR_BUCKET` (default `bga-dev-vectors`).
 
-### Cameron: calling the backend from your Lambda
+### Calling the backend from the API Lambda
 
 Two functions are all you call:
 

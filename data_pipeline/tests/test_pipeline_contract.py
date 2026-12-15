@@ -41,8 +41,8 @@ def test_processor_input_matches_what_the_api_sends():
         assert f'"{key}"' in call[:call.index("return response")]
 
 
-def test_processor_chunks_pass_the_indexers_checks_end_to_end(fake_s3, monkeypatch):
-    """Chunks the processor writes go through Boston's real read_chunks and index_chunks."""
+def test_processor_chunks_pass_the_model_indexers_checks_end_to_end(fake_s3, monkeypatch):
+    """Processor output passes the model backend's read_chunks and index_chunks checks."""
     processor_output = processor_handler.lambda_handler(processor_event(), None)
     chunk_file = fake_s3.objects[processor_output["chunks_key"]].decode("utf-8")
     monkeypatch.setattr("arbiter.chunks._s3_texts", lambda uri: [chunk_file])

@@ -13,7 +13,7 @@ from arbiter.settings import ModelSettings
 
 SAMPLE_PATH = Path(__file__).with_name("sample_chunks.jsonl")
 SAMPLES = {c["chunk_id"]: c for c in chunks.read_chunks(SAMPLE_PATH)}
-FAQ = SAMPLES["catan-base-en-faq-victory-001"]          # Mae's contract example
+FAQ = SAMPLES["catan-base-en-faq-victory-001"]          # Representative FAQ chunk fixture
 SETTLEMENTS = SAMPLES["sample-catan-rules-settlements-001"]
 FORUM = SAMPLES["sample-catan-forum-trade-001"]          # unofficial
 
@@ -43,7 +43,7 @@ def fake_backend(monkeypatch):
 
 # --- chunks -----------------------------------------------------------------
 
-def test_sample_file_loads_and_includes_maes_contract_example():
+def test_sample_file_loads_and_includes_faq_chunk_fixture():
     assert len(SAMPLES) == 5
     assert FAQ["metadata"]["game_id"] == "catan"
 
@@ -67,7 +67,7 @@ def test_chunk_missing_required_fields_is_rejected_by_name():
 
 # --- citations --------------------------------------------------------------
 
-def test_maes_example_maps_to_camerons_source_fields():
+def test_ingestion_chunk_maps_to_api_source_fields():
     source = answer.to_source(FAQ)
 
     assert set(source) == SOURCE_FIELDS
@@ -89,13 +89,15 @@ def test_source_name_prefers_the_chunks_own_source_name():
 
 def test_answer_cites_only_the_passages_the_model_used(fake_backend):
     fake_backend["passages"] = [SETTLEMENTS, FAQ]
-    fake_backend["ruling"] = {"answer": "No. Only on your own turn.", "used_passages": [2]}
+    quote = FAQ["text"][:80]
+    fake_backend["ruling"] = {"answer": "No. Only on your own turn.", "used_passages": [2],
+                              "passage_excerpts": [{"passage_number": 2, "excerpt": quote}]}
 
     response = answer.answer_question("catan", "Can I win in the special building phase?")
 
     assert response["game_name"] == "Catan"
     assert response["answer"] == "No. Only on your own turn."
-    assert response["sources"] == [answer.to_source(FAQ)]
+    assert response["sources"] == [answer.to_source(FAQ, quote)]
     assert ("retrieve", "catan") in fake_backend["calls"]
 
 
@@ -176,6 +178,26 @@ def test_official_ruling_is_not_labeled_unofficial(fake_backend):
     assert answer.answer_question("Catan", "q")["answer"] == "No."
 
 
+def test_invalid_quote_is_omitted_when_multiple_sources_are_used(fake_backend):
+    fake_backend["passages"] = [FAQ, FORUM]
+    fake_backend["ruling"] = {
+        "answer": "No.", "used_passages": [1, 2],
+        "passage_excerpts": [{"passage_number": 1, "excerpt": "invented quote"}],
+    }
+    sources = answer.answer_question("Catan", "q")["sources"]
+    assert sources[0]["excerpt"] == ""
+    assert sources[1]["excerpt"] == ""
+
+
+def test_invalid_quote_falls_back_to_full_chunk_for_only_source(fake_backend):
+    fake_backend["passages"] = [FAQ]
+    fake_backend["ruling"] = {
+        "answer": "No.", "used_passages": [1],
+        "passage_excerpts": [{"passage_number": 1, "excerpt": "invented quote"}],
+    }
+    assert answer.answer_question("Catan", "q")["sources"][0]["excerpt"] == FAQ["text"]
+
+
 def test_baseline_skips_retrieval_and_returns_no_sources(fake_backend):
     fake_backend["ruling"] = {"answer": "From memory: no.", "used_passages": []}
 
@@ -249,12 +271,15 @@ class FakeConverse:
 
 
 def test_grounded_prompt_numbers_passages_and_demands_grounding():
-    client = FakeConverse([{"toolUse": {"input": {"answer": "No.", "used_passages": [1]}}}])
+    quote = FAQ["text"][:80]
+    client = FakeConverse([{"toolUse": {"input": {"answer": "No.", "used_passages": [1],
+        "passage_excerpts": [{"passage_number": 1, "excerpt": quote}]}}}])
 
     ruling = generate.generate("Catan", "Can I win?", [FAQ, FORUM], client=client)
 
     assert ruling == {
         "answer": "No.", "used_passages": [1],
+        "passage_excerpts": [{"passage_number": 1, "excerpt": quote}],
         "usage": {"input_tokens": 120, "output_tokens": 30},
     }
     system = client.request["system"][0]["text"]
@@ -264,6 +289,7 @@ def test_grounded_prompt_numbers_passages_and_demands_grounding():
     assert 'number="2" authority="unofficial"' in user
     assert FAQ["text"] in user and user.endswith("Question: Can I win?")
     assert client.request["toolConfig"]["toolChoice"] == {"tool": {"name": "give_ruling"}}
+    assert "verbatim" in system
 
 
 def test_baseline_prompt_has_no_passages_and_no_grounding_rules():
@@ -317,7 +343,7 @@ class FakeVectors:
         ]}
 
 
-def test_indexed_chunks_come_back_from_retrieve_in_maes_shape():
+def test_indexed_chunks_come_back_from_retrieve_in_ingestion_shape():
     bedrock, vectors = FakeBedrock(), FakeVectors()
 
     written = index.index_chunks(SAMPLES.values(), bedrock=bedrock, vectors=vectors)

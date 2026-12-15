@@ -70,8 +70,8 @@ def test_rejects_invalid_input(indexed, overrides, message):
     assert indexed["paths"] == []
 
 
-def test_unknown_game_fails_with_the_real_indexer(monkeypatch, pipeline_env):
-    """Uses Boston's real index_chunks: a game missing from games.json stops the run."""
+def test_unknown_game_fails_with_the_model_indexer(monkeypatch, pipeline_env):
+    """A game missing from games.json stops the model indexer's index_chunks call."""
     text = json.dumps(chunk("c1", game_id="wingspan"))
     monkeypatch.setattr("arbiter.chunks._s3_texts", lambda uri: [text])
     with pytest.raises(ValueError, match="not in games.json"):

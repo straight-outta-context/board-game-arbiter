@@ -1,7 +1,7 @@
 """Thin Lambda handler for POST /v1/chat and GET /v1/games.
 
-All the logic lives in answer.py. Cameron can use this handler behind API
-Gateway as it is, or import answer_question into his own.
+All answer logic lives in answer.py. The API Gateway Lambda can use this
+handler directly or import answer_question into its own handler.
 """
 
 import json
