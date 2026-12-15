@@ -389,8 +389,6 @@ locals {
     for name in keys(local.answer_outcomes) : [local.answers_namespace, name, { stat = "Sum", id = lower(name) }]
   ]
 
-  # Reads numbers out of the chat log lines. These widgets are for viewing only.
-  log_query_prefix = "SOURCE '${local.chat_log}' | filter @message like /\"event\": \"answer\"/"
 
   dashboard_widgets = [
     {
@@ -470,12 +468,16 @@ locals {
       }
     },
     {
-      type = "log", width = 12, height = 6
+      type = "metric", width = 12, height = 6
       properties = {
         title  = "Retrieval closeness (distance of the closest passage, smaller is closer)"
         region = local.region
         view   = "timeSeries"
-        query  = "${local.log_query_prefix} | parse @message /\"distances\": \\[(?<closest>[0-9.]+)/ | stats avg(closest) as average, pct(closest, 90) as worst_10_percent by bin(1h)"
+        period = 3600
+        metrics = [
+          ["BGA/Answers", "ClosestDistance", "Environment", var.environment, { stat = "Average", label = "Average" }],
+          ["BGA/Answers", "ClosestDistance", "Environment", var.environment, { stat = "p90", label = "Worst 10%" }],
+        ]
       }
     },
 
@@ -551,12 +553,17 @@ locals {
       }
     },
     {
-      type = "log", width = 24, height = 6
+      type = "metric", width = 24, height = 6
       properties = {
-        title  = "Answer time split into search and model (ms)"
-        region = local.region
-        view   = "timeSeries"
-        query  = "${local.log_query_prefix} | parse @message /\"retrieve_ms\": (?<search_ms>[0-9]+)/ | parse @message /\"generate_ms\": (?<model_ms>[0-9]+)/ | stats avg(search_ms) as search, avg(model_ms) as model by bin(1h)"
+        title   = "Answer time split into search and model (ms)"
+        region  = local.region
+        view    = "timeSeries"
+        stacked = true
+        period  = 300
+        metrics = [
+          ["BGA/Answers", "SearchLatency", "Environment", var.environment, { stat = "Average", label = "Search" }],
+          ["BGA/Answers", "ModelLatency", "Environment", var.environment, { stat = "Average", label = "Model" }],
+        ]
       }
     },
 
@@ -592,12 +599,16 @@ locals {
       }
     },
     {
-      type = "log", width = 9, height = 6
+      type = "metric", width = 9, height = 6
       properties = {
         title  = "Tokens per answer"
         region = local.region
         view   = "timeSeries"
-        query  = "${local.log_query_prefix} | parse @message /\"input_tokens\": (?<input>[0-9]+)/ | parse @message /\"output_tokens\": (?<output>[0-9]+)/ | stats avg(input) as input_tokens, avg(output) as output_tokens by bin(1d)"
+        period = 86400
+        metrics = [
+          ["BGA/Answers", "InputTokens", "Environment", var.environment, { stat = "Average", label = "Input" }],
+          ["BGA/Answers", "OutputTokens", "Environment", var.environment, { stat = "Average", label = "Output" }],
+        ]
       }
     },
   ]
