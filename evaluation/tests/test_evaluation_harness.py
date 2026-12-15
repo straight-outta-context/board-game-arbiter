@@ -49,6 +49,30 @@ def test_answer_without_support_fails():
     assert not scored.checks["citation_contains_expected_evidence"]
 
 
+def test_citation_evidence_allows_noncontiguous_words_and_light_paraphrase():
+    result = HARNESS.Invocation(
+        answer="No. You can only win during your own turn.",
+        sources=[{
+            "authority": "official", "source_title": "FAQ",
+            "excerpt": "A player wins on their turn, never in another player's special phase.",
+        }],
+    )
+
+    scored = HARNESS.score_case(case(), result, 1.0, 5.0)
+
+    assert scored.passed
+    assert scored.checks["citation_contains_expected_evidence"]
+
+
+def test_short_citation_evidence_still_requires_every_meaningful_word():
+    assert not HARNESS.evidence_contains_any(
+        "The player may move a train.", ["moves robber"]
+    )
+    assert HARNESS.evidence_contains_any(
+        "The player who rolled the seven then moves the robber.", ["moves robber"]
+    )
+
+
 def test_insufficient_evidence_requires_exact_decline_and_no_sources():
     result = HARNESS.Invocation(answer=HARNESS.NO_RULING, sources=[])
 

@@ -91,6 +91,45 @@ def contains_any(text: str, phrases: list[str]) -> bool:
     return False
 
 
+EVIDENCE_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
+    "during", "in", "is", "it", "of", "on", "only", "or", "that", "the",
+    "their", "this", "to", "was", "were", "with", "your",
+}
+
+
+def _evidence_tokens(value: str) -> set[str]:
+    tokens = set()
+    for token in re.findall(r"[a-z0-9]+", value.lower()):
+        if token in EVIDENCE_STOP_WORDS:
+            continue
+        # Lightweight singularization covers ordinary answer/excerpt variation
+        # such as win/wins and move/moves without pretending to be semantic NLP.
+        tokens.add(token[:-1] if len(token) > 3 and token.endswith("s") else token)
+    return tokens
+
+
+def evidence_contains_any(text: str, phrases: list[str]) -> bool:
+    """Match citation evidence by meaning-bearing words, not exact phrasing.
+
+    Exact matches still pass. Otherwise, an evidence alternative passes when at
+    least 60% of its non-stop-word tokens occur anywhere in the cited excerpts.
+    One- and two-token alternatives still require every token, which prevents a
+    single generic word from satisfying a short evidence requirement.
+    """
+    if contains_any(text, phrases):
+        return True
+    text_tokens = _evidence_tokens(text)
+    for phrase in phrases:
+        wanted = _evidence_tokens(phrase)
+        if not wanted:
+            continue
+        required = len(wanted) if len(wanted) <= 2 else math.ceil(len(wanted) * 0.6)
+        if len(wanted & text_tokens) >= required:
+            return True
+    return False
+
+
 def estimate_tokens(text: str) -> int:
     """A transparent approximation; use provider usage data for billing."""
     return max(1, math.ceil(len(text) / 4)) if text else 0
@@ -199,7 +238,7 @@ def score_case(
         checks["no_unsupported_citations"] = not result.sources if is_no_ruling else True
 
     if evidence:
-        checks["citation_contains_expected_evidence"] = contains_any(excerpts, evidence)
+        checks["citation_contains_expected_evidence"] = evidence_contains_any(excerpts, evidence)
     if result.sources:
         checks["citation_fields_complete"] = all(
             source.get("authority") in {"official", "unofficial"}
