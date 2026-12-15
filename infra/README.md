@@ -53,7 +53,7 @@ To see how an environment is doing, sign in through the access portal to its acc
 
 # Runbook
 
-Every alarm emails the platform engineer when it fires and again when it clears. Teammates with the model-eng role also get the no-ruling, evaluation, and canary alarms, and teammates with the data-eng role also get the failed-upload alarm. To look into one, sign in through the access portal to the account that sent it, open CloudWatch, choose Dashboards, and open bga-dev or bga-prod. The dashboard's five sections match the steps below. In prod you can look but not change anything by hand, so every fix goes through a pull request.
+Every alarm emails the platform engineer when it fires and again when it clears. Teammates with the model-eng role also get the no-ruling, evaluation, and canary alarms, and teammates with the data-eng role also get the failed-upload alarm. To look into one, sign in through the access portal to the account that sent it, open CloudWatch, choose Dashboards, and open bga-dev or bga-prod. The dashboard's five sections match the steps below. In prod you can look but not change anything by hand, apart from approving model versions, so every fix goes through a pull request.
 
 1. bga-ENV-lambda-errors: a Lambda function failed or timed out.
     - In section 1 of the dashboard, find which function had errors, then open its log group in CloudWatch Logs and read the error.
@@ -93,7 +93,7 @@ Every alarm emails the platform engineer when it fires and again when it clears.
 2. AWS is set up as an Organization with three accounts: a management account, a dev account, and a prod account. Nothing done in dev can touch prod.
 3. The dev and prod accounts use plus addresses of the management account's email, such as name+bga-dev@gmail.com, so no new inboxes are needed.
 4. Each team member signs in through IAM Identity Center with the role for their part of the project: bga-admin for the platform engineer, or bga-model-eng, bga-data-eng, or bga-frontend-eng. Each role only gets what that work needs.
-5. By convention, nobody changes prod by hand, including the platform engineer, whose sign-in has admin access in dev but only read-only access in prod. Prod only changes through GitHub Actions. The management account can still reach prod, which full-teardown.sh relies on.
+5. By convention, nobody changes prod by hand, including the platform engineer, whose sign-in has admin access in dev. Prod's infrastructure and code only change through GitHub Actions. The one exception is approving a model version, which decides what users see and so stays a person's choice after the deploy has evaluated it. In prod, the model engineer and the platform engineer sign in with bga-model-approver, which is read-only except that it can approve or reject a model version and read which version is serving. Everyone else signs in with bga-readonly. The Approve model workflow, in Decision 32, approves a version without a sign-in. The management account can still reach prod, which full-teardown.sh relies on.
 6. GitHub Actions signs in to AWS with OIDC, so no access keys are stored in GitHub.
 7. Terraform keeps its record of what it built in an S3 bucket in the management account. setup.sh creates the bucket and only full-teardown.sh deletes it. No workflow touches it, because every workflow needs that record to work.
 8. The monthly budget is $100, and budget alerts go to the platform engineer.

@@ -225,9 +225,13 @@ environment.
   `PendingManualApproval`, and any version while another is still in its canary. It only
   approves, so reject with the command or the console in step 5.
 
-**From the command line**, follow every step below from the `model/` folder, signed in with
-`bga-model-eng` or `bga-admin`. This works in dev only, because every role is read-only in
-prod, so approve in prod with the workflow.
+**From the command line**, follow every step below from the `model/` folder. In dev, sign in
+with `bga-model-eng` or `bga-admin`. In prod, sign in with `bga-model-approver`, which is
+read-only apart from approving or rejecting a version and reading the routing, and replace
+`dev` with `prod` in step 2. To set up a prod profile, run `aws configure sso` again, pick the
+prod account and the `bga-model-approver` role, and name the profile `bga-model-approver`.
+Then sign in with `aws sso login --profile bga-model-approver` and set `AWS_PROFILE` to
+`bga-model-approver`, the same way "Run it locally" sets it to `bga-model-eng`.
 
 1. **See what is waiting.** A waiting version has the status `PendingManualApproval`.
    ```
