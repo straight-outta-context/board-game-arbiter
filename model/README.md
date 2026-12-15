@@ -32,7 +32,7 @@ What to know:
 - **Changed chunks:** re-run the command. A chunk with the same `chunk_id` replaces the old one.
 - **Bedrock throttling:** embedding requests retry throttling and temporary service errors up to five times, with exponential backoff and jitter. If retries are exhausted, indexing fails and can be rerun; already written vectors are safely replaced by their `chunk_id`.
 - **Removed chunks:** deleting a chunk from S3 does not remove its vector. Delete the corresponding vector from the index if it should no longer be searchable.
-- **New games:** for now the game's `game_id` must be listed in `arbiter/games.json`, or the run stops. Add a line there (`"game-id": "Display Name"`) when you add a game.
+- **New games:** for now the game's `game_id` must be listed in `arbiter/games.json`, or the run stops. Supported games are `catan`, `ticket-to-ride-europe`, and `warhammer`. Add a line there (`"game-id": "Display Name"`) when you add a game.
 - **Permissions:** whatever runs the command must be able to read your bucket, call Titan Embed v2 on Bedrock, and write to the vector bucket.
 - **Which index:** it writes to the vector bucket named in `ARBITER_VECTOR_BUCKET` (default `bga-dev-vectors`).
 
@@ -47,7 +47,7 @@ answer_question("Catan", "Can a player win during the special building phase?")
 # {"game_name": "Catan", "answer": "...", "sources": [{...}, ...]}
 
 list_games()
-# ["Catan", "Ticket to Ride: Europe"]
+# ["Catan", "Ticket to Ride: Europe", "Warhammer"]
 ```
 
 What to know:

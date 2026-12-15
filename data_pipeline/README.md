@@ -70,7 +70,7 @@ The `IndexChunks` step enqueues each document and waits for the queue-triggered 
 
 ### Unknown games
 
-The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`). The upload still lands in `raw/` and gets chunked, but the run fails at `IndexChunks`, so the document never becomes searchable.
+The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`, `warhammer`). The upload still lands in `raw/` and gets chunked, but the run fails at `IndexChunks`, so the document never becomes searchable.
 
 The API doesn't accept a `game_id` yet. It builds one by slugifying `game_name` (see `_slug` in `api/gateway/src/handlers/documents.py`). That works for simple names like "Catan", but "Ticket to Ride: Europe" becomes `ticket-to-ride-europe` only by luck of the punctuation, and a slightly different spelling makes a new, unknown id.
 
