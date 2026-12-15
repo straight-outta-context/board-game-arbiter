@@ -152,8 +152,8 @@ for the API, and `data_pipeline/build_lambda.py` packages `model/arbiter/` for t
 
 ## Model versions
 
-A deploy to `dev` or `main` checks whether any commit in the push changed `model/arbiter/`,
-`model/requirements.txt` or `evaluation/`. A deploy started by hand always counts as a change.
+A deploy to `dev` or `main` checks whether any commit in the push changed something outside
+`frontend/`. A deploy started by hand always counts as a change.
 When something changed, the deploy publishes a Bedrock managed-prompt version, registers it with
 its Git commit and prompt hash, runs evaluation, uploads the report to S3, and leaves a passing
 version at `PendingManualApproval`. A failing version is
@@ -166,6 +166,11 @@ and `rollback` remain available for manual intervention.
 The candidate failure thresholds are: 5% application error rate for two consecutive five-minute
 periods; three application errors in five minutes; p95 latency of 25 seconds for three consecutive
 five-minute periods; two dependency errors in five minutes; or any prompt/configuration error.
+
+Those five alarms are defined in `infra/modules/app/monitoring.tf` and also email the alert
+address. They watch the candidate's metrics in the `BGA/Model` namespace, which `telemetry.py`
+labels `Role=candidate` rather than by version number, so the alarms never need to change. The
+promotion Lambda only reads their state.
 
 A version is a named set of answer settings: the answer model, the prompt, `top_k`, temperature
 and max tokens. Versions live in SageMaker Model Registry, in the model package group `bga-rag`,
@@ -223,6 +228,14 @@ appears in the function's CloudWatch log group.
 | `retrieve_ms`, `generate_ms`, `total_ms` | Time spent searching, generating, and in total |
 | `model_version`, `model_id`, `prompt_version` | Which registry version (null when none is set), model and prompt produced the answer |
 | `error` | The exception type, when `outcome` is `error` |
+
+In Lambda, each answer also prints a second line in CloudWatch's Embedded Metric Format, which
+CloudWatch turns into metrics in the `BGA/Answers` namespace with an `Environment` dimension:
+`TotalLatency`, `SearchLatency` and `ModelLatency` in milliseconds, `ClosestDistance` (the first
+retrieved passage's distance), and `InputTokens` and `OutputTokens`. The line holds only these
+numbers, never the question. `telemetry.py` builds it, and the dashboard and alarms in
+`infra/modules/app/monitoring.tf` read it. Keep both log lines' field names unchanged, or update
+`monitoring.tf` in the same change.
 
 ## Settings
 

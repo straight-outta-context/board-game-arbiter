@@ -215,6 +215,8 @@ python evaluation/evaluation_harness.py --endpoint https://example.execute-api.u
 
 Each run writes timestamped JSON for automation and Markdown for review under `evaluation_results/`. The process exits nonzero when the quality pass rate is below `--fail-under`, any burst request fails, or the local source-injection probe fails.
 
+When the deploy workflow evaluates a model candidate, it reads `summary.pass_rate` from the JSON report and publishes it to CloudWatch as `PassRate` in the `BGA/Evaluation` namespace, where the dashboard shows it and an alarm fires below the pass mark. Keep that field name, or update `.github/workflows/deploy.yml` in the same change.
+
 ## Cost configuration
 
 Defaults are placeholders, not a claim about current provider pricing:

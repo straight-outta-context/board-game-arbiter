@@ -542,7 +542,7 @@ def test_candidate_telemetry_emits_failure_and_latency_dimensions(monkeypatch):
     assert client.request["Namespace"] == "BGA/Model"
     assert client.request["MetricData"][0]["Dimensions"] == [
         {"Name": "Environment", "Value": "prod"},
-        {"Name": "ModelVersion", "Value": "7"},
+        {"Name": "Role", "Value": "candidate"},
     ]
 
 
@@ -593,3 +593,43 @@ def test_the_log_line_names_the_version_in_use(version_in_use, fake_backend, cap
 
     assert logged(caplog)[0]["model_version"] == 1
     assert logged(caplog)[0]["model_id"] == "other-model"
+
+
+def test_answer_metric_line_reports_each_number_with_its_unit():
+    line = telemetry.answer_metric_line({
+        "outcome": "answered", "total_ms": 4631, "retrieve_ms": 3247, "generate_ms": 1384,
+        "distances": [0.79, 0.80], "input_tokens": 1942, "output_tokens": 161,
+        "question": "How do I win",
+    }, "dev")
+
+    directive = line["_aws"]["CloudWatchMetrics"][0]
+    assert directive["Namespace"] == "BGA/Answers"
+    assert directive["Dimensions"] == [["Environment"]]
+    assert {m["Name"]: m["Unit"] for m in directive["Metrics"]} == {
+        "TotalLatency": "Milliseconds", "SearchLatency": "Milliseconds",
+        "ModelLatency": "Milliseconds", "ClosestDistance": "None",
+        "InputTokens": "Count", "OutputTokens": "Count",
+    }
+    assert line["Environment"] == "dev"
+    assert line["ClosestDistance"] == 0.79
+    assert line["TotalLatency"] == 4631
+    assert "question" not in line
+
+
+def test_answer_metric_line_skips_missing_numbers():
+    line = telemetry.answer_metric_line({"outcome": "unknown_game", "total_ms": 3}, "prod")
+    assert [m["Name"] for m in line["_aws"]["CloudWatchMetrics"][0]["Metrics"]] == ["TotalLatency"]
+    assert telemetry.answer_metric_line({"outcome": "error"}, "prod") is None
+
+
+def test_answer_metric_line_is_printed_only_in_lambda(monkeypatch, capsys):
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME", raising=False)
+    telemetry.publish_answer({"total_ms": 5})
+    assert capsys.readouterr().out == ""
+
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "bga-dev-api-chat")
+    monkeypatch.setenv("ARBITER_ENVIRONMENT", "dev")
+    telemetry.publish_answer({"total_ms": 5})
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["TotalLatency"] == 5
+    assert printed["Environment"] == "dev"

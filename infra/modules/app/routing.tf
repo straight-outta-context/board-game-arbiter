@@ -81,8 +81,6 @@ data "aws_iam_policy_document" "model_promotion" {
       "appconfig:StartDeployment",
       "appconfig:StartConfigurationSession",
       "appconfig:GetLatestConfiguration",
-      "cloudwatch:PutMetricAlarm",
-      "cloudwatch:DeleteAlarms",
       "cloudwatch:DescribeAlarms",
     ]
     resources = ["*"]

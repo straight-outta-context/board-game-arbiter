@@ -33,10 +33,12 @@ This folder sets up and tears down everything on AWS: the Organization with its 
     - It asks for each teammate's username, email, name, and role in turn. Leave the username empty when you are done.
     - Creating the dev and prod accounts can take a few minutes.
     - On GitHub, it makes dev the default branch, adds the dev and prod environments with the values the workflows need, and adds the branch rules for main and dev.
+    - It also saves the budget alert email as the ALERT_EMAIL secret and the monthly budget as the MONTHLY_BUDGET_USD variable, so alarm emails go to the same address and the daily spend alarm follows the budget. It saves each teammate's email, grouped by role, as the ROLE_ALERT_EMAILS secret, so teammates get the alarms their role owns. If you change any of these answers, such as adding a teammate, run ./setup.sh again.
     - It saves your answers in infra/org/terraform.tfvars and infra/access/terraform.tfvars, which git ignores. Later runs use those files instead of asking again. To change something, such as adding a teammate, edit the file and run ./setup.sh again. Anyone you remove from team_members loses their sign-in.
     - To change a role's permissions, edit infra/org/identity_center.tf and run ./setup.sh again.
     - setup.ps1 does the same thing as setup.sh, so wherever this README says setup.sh, PowerShell users can run setup.ps1. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead.
-18. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
+18. After the first deploy to each environment, AWS emails a subscription confirmation to the alert address and to each teammate. Everyone has to click the link in it, or their alarm emails will not arrive. Each rebuild after a tear down sends new ones.
+19. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
 
 # Tear Down
 
@@ -46,6 +48,41 @@ This folder sets up and tears down everything on AWS: the Organization with its 
     - The leftover check only finds resources with tags, so look at Billing in the console a day later to make sure nothing is still costing money.
     - full-teardown.ps1 does the same thing as full-teardown.sh. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\full-teardown.ps1` instead.
 2. To rebuild after a full tear down, run `./setup.sh` again. Give it new email addresses for the dev and prod accounts, such as name+bga-dev2@gmail.com, because a closed account's email can never be used again. The new accounts get new IDs, so update them in GitHub before running the deploy workflows.
+
+# Runbook
+
+Every alarm emails the platform engineer when it fires and again when it clears. Teammates with the model-eng role also get the no-ruling, evaluation, and canary alarms, and teammates with the data-eng role also get the failed-upload alarm. To look into one, sign in through the access portal to the account that sent it, open CloudWatch, choose Dashboards, and open bga-dev or bga-prod. The dashboard's five sections match the steps below. In prod you can look but not change anything by hand, so every fix goes through a pull request.
+
+1. bga-ENV-lambda-errors: a Lambda function failed or timed out.
+    - In section 1 of the dashboard, find which function had errors, then open its log group in CloudWatch Logs and read the error.
+    - If it is the processor or indexer, follow step 2 as well. If it is the chat function, follow step 4 as well.
+    - If it started right after a deploy, roll back the code as in the last step.
+2. bga-ENV-upload-failed: a rulebook upload did not become searchable.
+    - Open Step Functions, choose bga-ENV-ingestion, and open the failed run. The error and its cause are shown on the failed step.
+    - Common causes are a game that is not in model/arbiter/games.json and a PDF that needs a password. Tell whoever uploaded it, and upload it again once the cause is fixed.
+3. bga-ENV-no-ruling-rate: most recent answers found no ruling.
+    - In section 3, check whether the retrieved passages suddenly got farther away. If so, ask the model engineer to check that the vector index still has chunks for that game.
+    - If it started right after a deploy, roll back the code as in the last step.
+4. bga-ENV-api-5xx: the API returned server errors.
+    - In section 4, see which requests failed, then read the chat function's log for lines that start with "Unhandled error".
+    - Check section 1 for Bedrock errors or throttling. Those come from AWS, not our code, and usually clear on their own. If Bedrock throttling keeps happening, avoid running evaluation bursts, and ask AWS for a higher Bedrock quota in Service Quotas.
+    - If it started right after a deploy, roll back the code as in the last step.
+5. bga-ENV-chat-latency: chat answers are slow.
+    - In section 4, the answer time split shows whether search or the model is slow. Section 1 shows Bedrock's own latency.
+    - Slow model answers usually come from AWS and pass. If search is slow, or it lasts more than a day, tell the model engineer.
+6. bga-ENV-api-health-check: the game list stopped loading from outside AWS.
+    - Open the website and try the game list. Then check the latest Deploy run in GitHub Actions, since a failed or half-finished deploy is the usual cause.
+    - If the environment was just torn down, this alarm is expected and goes away when the next deploy rebuilds it.
+7. bga-ENV-daily-bedrock-spend: one day's estimated Bedrock spend passed a thirtieth of the monthly budget.
+    - In section 5, check tokens per answer and questions per day. Evaluation runs count too, so check whether a deploy ran the evaluation several times that day.
+    - If spending keeps climbing and the cause cannot be fixed quickly, run the Tear down workflow for that environment. Everything comes back with the next deploy.
+8. bga-ENV-candidate-error-rate, -errors, -latency, -dependency-errors, or -configuration-errors: a newly approved model version failed during its two-hour canary.
+    - Nothing needs doing to protect users. The canary rolls the candidate back as soon as one of these fires, and the email is the record that it happened.
+    - Tell the model engineer which alarm fired. The canary widget in section 3 and the chat function's log show what went wrong. The candidate stays approved in the registry, so it needs fixing and registering again rather than approving again.
+9. bga-ENV-evaluation-pass-rate: a model candidate scored below the pass mark, so the deploy rejected it.
+    - The live app is not affected, because a rejected candidate never serves traffic. The deploy run in GitHub Actions also shows the failure.
+    - Tell the model engineer. The full report is uploaded to the data bucket under evaluations/, the rejected registry version records where, and the evaluation widget in section 3 shows the score next to the pass mark.
+10. Rolling back code: revert the pull request that caused the problem. On GitHub, open the merged pull request and choose Revert, which opens a new pull request. Merging it into dev deploys the fix to dev, and a pull request from dev into main takes it to prod. Prompt and answer settings live in the code, so they roll back the same way.
 
 # Decision Log
 
@@ -77,3 +114,6 @@ This folder sets up and tears down everything on AWS: the Organization with its 
 26. Browsers may only call the API from the environment's own Amplify site. Dev also allows localhost, so the frontend can run locally against dev. This only limits browsers, so scripts such as the evaluation runner still work.
 27. The dev website has no password. A password on the site would not protect the API, and it would add a secret to manage.
 28. setup.sh and full-teardown.sh each have a PowerShell version, setup.ps1 and full-teardown.ps1, so the platform engineer can set up or tear down from macOS, Linux, or Windows without extra tools. Each pair must do the same thing, so a change to one script goes into the other in the same commit.
+29. The tests live in one workflow, tests.yml. Pull requests into dev and main run it, so a failing test shows up before a merge, and the deploy workflow runs it as its first job. Keeping the test list in one file means the two can never disagree about what gets tested.
+30. Each environment has a CloudWatch dashboard and alarms, defined in infra/modules/app/monitoring.tf. The dashboard has five sections, infrastructure, pipeline, model, application, and business, and every alarm has a widget in its section. That includes the five canary alarms, which roll a failing model candidate back, and an alarm on each candidate's evaluation pass rate. Alarms email the budget alert address through one SNS topic per environment, and the alarms a role owns also go to that role's topic, which emails its teammates. Both happen in dev and prod, so everyone sees them working even while prod gets little traffic. The emails reach Terraform as GitHub secrets because the repo and its deploy logs are public.
+31. Operational steps for alarms and rollbacks live in the Runbook section of this README rather than a separate file, to keep the number of docs small.
