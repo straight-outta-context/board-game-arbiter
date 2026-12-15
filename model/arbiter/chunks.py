@@ -1,4 +1,4 @@
-"""Read the chunk records Mae's pipeline produces and check their shape."""
+"""Read ingestion chunk records and check their shape."""
 
 import json
 from pathlib import Path

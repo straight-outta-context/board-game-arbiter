@@ -75,7 +75,7 @@ Options to discuss:
 
 - **Manual:** keep `games.json` as the list of supported games. Add a game there and redeploy before uploading its rules. The API could reject unknown games with a 400 up front, instead of failing later in the pipeline.
 - **API sends a `game_id`:** add an optional `game_id` field to the upload metadata, and check it, or the slugified `game_name`, against `games.json`.
-- **Automatic:** move the game list out of the code into something the pipeline can write to, such as a DynamoDB table or an S3 JSON file. A new game then gets registered on its first upload. This touches the model code (`config.GAMES`) and `GET /v1/games`, so it needs Boston and Cameron.
+- **Automatic:** move the game list out of the code into something the pipeline can write to, such as a DynamoDB table or an S3 JSON file. A new game then gets registered on its first upload. This touches the model game registry (`config.GAMES`) and `GET /v1/games`, so coordinate the change across both components.
 
 The API also returns `202 processing` without a way to check status later. A status endpoint could read the execution named after the `document_id`.
 
@@ -97,7 +97,7 @@ No AWS access needed. From the repository root:
 - `test_processor_handler.py`: the processor on a generated PDF, with S3 faked, plus input checks.
 - `test_indexer_handler.py`: the indexer reads only its own chunk file, plus input checks and unknown games.
 - `test_ingest_core.py`: metadata checks, text normalizing and chunking.
-- `test_pipeline_contract.py`: the handoffs between steps (API to processor to state machine to indexer), including a run through Boston's real indexer with Bedrock and S3 Vectors faked.
+- `test_pipeline_contract.py`: the handoffs between steps (API to processor to state machine to indexer), including a run through the model indexer with Bedrock and S3 Vectors faked.
 
 ## AWS permissions
 

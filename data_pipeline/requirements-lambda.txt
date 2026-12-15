@@ -1,3 +1,3 @@
 pypdf[crypto]>=5.0,<7
-# Boston's indexer needs a boto3 new enough for S3 Vectors; the Lambda runtime's may be older.
+# The model indexer needs a boto3 version with S3 Vectors support; the Lambda runtime may be older.
 boto3>=1.40

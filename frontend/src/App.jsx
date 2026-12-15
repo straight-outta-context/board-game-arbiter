@@ -206,7 +206,7 @@ export default function App() {
                 {answer.sources.map((source, index) => (
                   <blockquote key={`${source.source_title}-${index}`}>
                     <strong>{source.source_title}</strong>{source.page && ` · p. ${source.page}`}
-                    <p>{source.excerpt}</p>
+                    {source.excerpt && <p>{source.excerpt}</p>}
                   </blockquote>
                 ))}
               </div>}

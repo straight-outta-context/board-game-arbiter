@@ -88,6 +88,7 @@ def generate(game_name, query, passages=None, history=None, settings=None, clien
             return {
                 "answer": ruling.get("answer") or NO_RULING,
                 "used_passages": ruling.get("used_passages") or [],
+                "passage_excerpts": ruling.get("passage_excerpts") or [],
                 "usage": usage,
             }
-    return {"answer": NO_RULING, "used_passages": [], "usage": usage}
+    return {"answer": NO_RULING, "used_passages": [], "passage_excerpts": [], "usage": usage}

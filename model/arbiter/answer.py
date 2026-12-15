@@ -40,13 +40,30 @@ def list_games():
     return sorted(config.GAMES.values())
 
 
-def to_source(chunk):
-    """Turn one of Mae's chunks into one of Cameron's source citations."""
+def to_source(chunk, excerpt=None):
+    """Turn one of the rag chunks into one of the llm's source citations."""
     metadata = chunk["metadata"]
     source = {"source_name": metadata.get("source_name") or metadata.get("source_id")}
     source.update({field: metadata.get(field) for field in COPIED_FIELDS})
-    source["excerpt"] = chunk["text"]
+    source["excerpt"] = chunk["text"] if excerpt is None else excerpt
     return source
+
+
+def _validated_excerpts(ruling, used, passages):
+    """Keep only exact quotes from passages the model cited."""
+    excerpts = {}
+    for item in ruling.get("passage_excerpts", []):
+        if not isinstance(item, dict):
+            continue
+        number, excerpt = item.get("passage_number"), item.get("excerpt")
+        if (isinstance(number, int) and not isinstance(number, bool)
+                and isinstance(excerpt, str) and excerpt.strip()
+                and number in used and 1 <= number <= len(passages)
+                and excerpt in passages[number - 1]["text"]):
+            excerpts[number] = excerpt
+    if len(used) == 1 and used[0] not in excerpts:
+        excerpts[used[0]] = passages[used[0] - 1]["text"]
+    return excerpts
 
 
 def _response(game_name, answer, sources=()):
@@ -137,10 +154,12 @@ def _answer(game_name, query, history, use_retrieval, settings, log):
     )
     log.update(ruling.get("usage") or {})
     used = []
+    used_numbers = []
     for number in ruling["used_passages"]:
         in_range = isinstance(number, int) and 1 <= number <= len(passages)
-        if in_range and passages[number - 1] not in used:
+        if in_range and number not in used_numbers:
             used.append(passages[number - 1])
+            used_numbers.append(number)
 
     # A ruling that cites nothing is not grounded, so it is not passed on.
     # Nor are sources shown under a reply that says there is no ruling.
@@ -153,4 +172,9 @@ def _answer(game_name, query, history, use_retrieval, settings, log):
         answer = UNOFFICIAL_PREFIX + answer
     log["outcome"] = "unofficial" if only_unofficial else "answered"
     log["cited_chunk_ids"] = [chunk["chunk_id"] for chunk in used]
-    return _response(display_name, answer, [to_source(chunk) for chunk in used])
+    excerpts = _validated_excerpts(ruling, used_numbers, passages)
+    sources = []
+    for chunk, number in zip(used, used_numbers):
+        source = to_source(chunk, excerpts.get(number, ""))
+        sources.append(source)
+    return _response(display_name, answer, sources)

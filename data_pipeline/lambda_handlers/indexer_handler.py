@@ -1,6 +1,6 @@
 """Step Functions task that indexes one document's chunks with the model's indexer.
 
-It runs after the processor and calls Boston's arbiter.index.index_chunks, the same
+It runs after the processor and calls the model backend's arbiter.index.index_chunks, the same
 code behind `python -m arbiter.index s3://<bucket>/chunks/`, on one chunk file.
 """
 
