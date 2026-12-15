@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from arbiter import answer, chunks, config, generate, handler, index, registry, retrieve, routing, telemetry
+from arbiter import answer, chunks, config, generate, index, registry, retrieve, routing, telemetry
 from arbiter.generate import NO_RULING
 from arbiter.settings import ModelSettings
 
@@ -382,42 +382,6 @@ def test_indexing_a_game_missing_from_games_json_fails():
 
     with pytest.raises(ValueError, match="wingspan"):
         index.index_chunks([stranger], bedrock=FakeBedrock(), vectors=FakeVectors())
-
-
-# --- handler ----------------------------------------------------------------
-
-def test_chat_route_returns_the_contract_fields(fake_backend):
-    fake_backend["passages"] = [FAQ]
-    fake_backend["ruling"] = {"answer": "No.", "used_passages": [1]}
-    event = {"rawPath": "/v1/chat", "body": json.dumps(
-        {"game_name": "Catan", "query": "Can I win?", "conversation_id": None})}
-
-    reply = handler.handler(event)
-    body = json.loads(reply["body"])
-
-    assert reply["statusCode"] == 200
-    assert set(body) == {"request_id", "conversation_id", "game_name", "answer", "sources"}
-    assert body["conversation_id"].startswith("conv_")
-    assert body["sources"][0]["source_title"] == "CATAN Basegame FAQ"
-
-
-def test_chat_route_keeps_a_given_conversation_id(fake_backend):
-    event = {"path": "/v1/chat", "body": json.dumps(
-        {"game_name": "Catan", "query": "q", "conversation_id": "conv_001"})}
-
-    assert json.loads(handler.handler(event)["body"])["conversation_id"] == "conv_001"
-
-
-def test_chat_route_rejects_a_missing_query():
-    reply = handler.handler({"rawPath": "/v1/chat", "body": json.dumps({"game_name": "Catan"})})
-
-    assert reply["statusCode"] == 400
-
-
-def test_games_route_lists_games():
-    reply = handler.handler({"rawPath": "/v1/games"})
-
-    assert json.loads(reply["body"]) == {"games": ["Catan", "Ticket to Ride: Europe"]}
 
 
 # --- model registry ---------------------------------------------------------

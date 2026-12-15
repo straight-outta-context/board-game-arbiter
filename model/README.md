@@ -62,7 +62,6 @@ What to know:
 - **Environment variable:** set `ARBITER_VECTOR_BUCKET` to the `vector_bucket_name` output from `infra/modules/app/model.tf`.
 - **Permissions:** the Lambda role must be able to call Claude Haiku 4.5 and Titan Embed v2 on Bedrock and query the vector index.
 - **Baseline for evaluation:** `answer_question(game, query, use_retrieval=False)` runs the same model with no passages and returns no sources.
-- **Example:** `arbiter/handler.py` is a working handler for both routes that you can copy from.
 
 ## What each file does
 
@@ -78,7 +77,6 @@ What to know:
 | `arbiter/routing.py` | Selects stable/candidate versions from AppConfig |
 | `arbiter/settings.py` | Immutable settings used for one request |
 | `arbiter/answer.py` | `answer_question` and `list_games`, the functions the API calls |
-| `arbiter/handler.py` | Thin Lambda handler for `POST /v1/chat` and `GET /v1/games` |
 | `../infra/modules/app/model.tf` | The vector bucket and index, and the registry's model package group |
 | `dev/` | Tools for running the backend and the API locally (not deployed) |
 
