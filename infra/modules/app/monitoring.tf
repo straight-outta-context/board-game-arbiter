@@ -2,7 +2,8 @@
 # owns this file. The dashboard has five sections, and every alarm here also has a
 # widget in its section.
 #
-# Alarms email the alert address when they fire and again when they clear. A quiet
+# Alarms email when they fire and again when they clear. Every alarm goes to the
+# platform engineer, and the ones a teammate's role owns also go to that role. A quiet
 # period with no traffic counts as fine, except for the health check, where silence
 # means the check itself stopped working.
 
@@ -10,6 +11,13 @@ variable "alert_email" {
   description = "Email address that receives alarm notifications. Empty means no email."
   type        = string
   default     = ""
+  sensitive   = true
+}
+
+variable "role_alert_emails" {
+  description = "Teammates' emails by role (model-eng, data-eng, frontend-eng). Each gets the alarms their role owns."
+  type        = map(list(string))
+  default     = {}
   sensitive   = true
 }
 
@@ -51,10 +59,39 @@ locals {
   answers_namespace = "BGA/Answers"
 }
 
-# Where alarm emails go.
+# Where alarm emails go. The platform engineer's topic gets every alarm. Each role
+# topic gets only the alarms that role owns, set by alarm_targets below.
 
 resource "aws_sns_topic" "alerts" {
   name = "${local.monitoring_name}-alerts"
+}
+
+resource "aws_sns_topic" "role" {
+  for_each = toset(["model-eng", "data-eng"])
+  name     = "${local.monitoring_name}-alerts-${each.key}"
+}
+
+locals {
+  alarm_targets = {
+    platform = [aws_sns_topic.alerts.arn]
+    model    = [aws_sns_topic.alerts.arn, aws_sns_topic.role["model-eng"].arn]
+    data     = [aws_sns_topic.alerts.arn, aws_sns_topic.role["data-eng"].arn]
+  }
+
+  # One entry per teammate email on a role topic. Indexes, not emails, name the
+  # subscriptions, so the public deploy logs never show an address.
+  role_subscriptions = flatten([
+    for role in keys(aws_sns_topic.role) : [
+      for email in lookup(var.role_alert_emails, role, []) : { role = role, email = email }
+    ]
+  ])
+}
+
+resource "aws_sns_topic_subscription" "role_email" {
+  count     = nonsensitive(length(local.role_subscriptions))
+  topic_arn = aws_sns_topic.role[local.role_subscriptions[count.index].role].arn
+  protocol  = "email"
+  endpoint  = local.role_subscriptions[count.index].email
 }
 
 # AWS emails a confirmation link to the address, and nothing arrives until someone
@@ -119,8 +156,8 @@ resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.platform
+  ok_actions          = local.alarm_targets.platform
 }
 
 # 2. Pipeline
@@ -137,8 +174,8 @@ resource "aws_cloudwatch_metric_alarm" "upload_failed" {
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.data
+  ok_actions          = local.alarm_targets.data
 }
 
 # 3. Model
@@ -150,8 +187,8 @@ resource "aws_cloudwatch_metric_alarm" "no_ruling_rate" {
   threshold           = 50
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.model
+  ok_actions          = local.alarm_targets.model
 
   dynamic "metric_query" {
     for_each = { answered = "Answered", no_ruling = "NoRuling", unofficial = "Unofficial" }
@@ -186,8 +223,8 @@ resource "aws_cloudwatch_metric_alarm" "evaluation_pass_rate" {
   threshold           = var.evaluation_pass_mark
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.model
+  ok_actions          = local.alarm_targets.model
 }
 
 # Canary alarms. The model release workflow sends 10% of requests to a newly approved
@@ -234,8 +271,8 @@ resource "aws_cloudwatch_metric_alarm" "candidate" {
   threshold           = each.value.threshold
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.model
+  ok_actions          = local.alarm_targets.model
 }
 
 resource "aws_cloudwatch_metric_alarm" "candidate_error_rate" {
@@ -246,8 +283,8 @@ resource "aws_cloudwatch_metric_alarm" "candidate_error_rate" {
   threshold           = 5
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.model
+  ok_actions          = local.alarm_targets.model
 
   dynamic "metric_query" {
     for_each = { errors = "ApplicationErrors", requests = "Requests" }
@@ -285,8 +322,8 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   threshold           = 3
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.platform
+  ok_actions          = local.alarm_targets.platform
 }
 
 resource "aws_cloudwatch_metric_alarm" "chat_latency" {
@@ -297,8 +334,8 @@ resource "aws_cloudwatch_metric_alarm" "chat_latency" {
   threshold           = 10000
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.platform
+  ok_actions          = local.alarm_targets.platform
 
   metric_query {
     id = "p95"
@@ -342,8 +379,8 @@ resource "aws_cloudwatch_metric_alarm" "health_check" {
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.platform
+  ok_actions          = local.alarm_targets.platform
 }
 
 # 5. Business
@@ -355,8 +392,8 @@ resource "aws_cloudwatch_metric_alarm" "daily_spend" {
   threshold           = var.monthly_budget_usd / 30
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
+  alarm_actions       = local.alarm_targets.platform
+  ok_actions          = local.alarm_targets.platform
 
   dynamic "metric_query" {
     for_each = { tokens_in = "InputTokenCount", tokens_out = "OutputTokenCount" }

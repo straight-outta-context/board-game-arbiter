@@ -189,6 +189,8 @@ ALERT_EMAIL=$(sed -n 's/^budget_alert_email *= *"\(.*\)"$/\1/p' "$ORG_ANSWERS")
 BUDGET_USD=$(sed -n 's/^budget_limit_usd *= *\([0-9.]*\).*$/\1/p' "$ORG_ANSWERS")
 gh secret set ALERT_EMAIL --repo "$REPO" --body "$ALERT_EMAIL"
 gh variable set MONTHLY_BUDGET_USD --repo "$REPO" --body "$BUDGET_USD"
+# Each teammate also gets the alarms for their role, grouped by role in org/outputs.tf.
+gh secret set ROLE_ALERT_EMAILS --repo "$REPO" --body "$(terraform -chdir=org output -json role_alert_emails)"
 
 # One GitHub environment for each AWS environment. Each only accepts deploys from its
 # own branch.

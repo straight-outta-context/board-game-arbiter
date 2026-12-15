@@ -84,6 +84,7 @@ if [[ -n "$REPO" ]]; then
     gh variable delete "$NAME" --repo "$REPO" > /dev/null 2>&1 || true
   done
   gh secret delete ALERT_EMAIL --repo "$REPO" > /dev/null 2>&1 || true
+  gh secret delete ROLE_ALERT_EMAILS --repo "$REPO" > /dev/null 2>&1 || true
 fi
 
 # 1. Destroy each environment, prod first.

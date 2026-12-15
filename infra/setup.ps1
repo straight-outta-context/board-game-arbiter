@@ -238,6 +238,9 @@ github_repo = "$GITHUB_REPO"
   $BUDGET_USD = (Select-String -Path $ORG_ANSWERS -Pattern '^budget_limit_usd\s*=\s*([0-9.]+)').Matches[0].Groups[1].Value
   Invoke-Checked { gh secret set ALERT_EMAIL --repo $REPO --body $ALERT_EMAIL } | Out-Null
   Invoke-Checked { gh variable set MONTHLY_BUDGET_USD --repo $REPO --body $BUDGET_USD } | Out-Null
+  # Each teammate also gets the alarms for their role, grouped by role in org/outputs.tf.
+  $ROLE_EMAILS = (Invoke-Checked { terraform -chdir=org output -json role_alert_emails }) -join ''
+  Invoke-Checked { gh secret set ROLE_ALERT_EMAILS --repo $REPO --body $ROLE_EMAILS } | Out-Null
 
   # One GitHub environment for each AWS environment. Each only accepts deploys from its
   # own branch.

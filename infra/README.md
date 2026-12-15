@@ -33,11 +33,11 @@ This folder sets up and tears down everything on AWS: the Organization with its 
     - It asks for each teammate's username, email, name, and role in turn. Leave the username empty when you are done.
     - Creating the dev and prod accounts can take a few minutes.
     - On GitHub, it makes dev the default branch, adds the dev and prod environments with the values the workflows need, and adds the branch rules for main and dev.
-    - It also saves the budget alert email as the ALERT_EMAIL secret and the monthly budget as the MONTHLY_BUDGET_USD variable, so alarm emails go to the same address and the daily spend alarm follows the budget. If you change either answer, run ./setup.sh again.
+    - It also saves the budget alert email as the ALERT_EMAIL secret and the monthly budget as the MONTHLY_BUDGET_USD variable, so alarm emails go to the same address and the daily spend alarm follows the budget. It saves each teammate's email, grouped by role, as the ROLE_ALERT_EMAILS secret, so teammates get the alarms their role owns. If you change any of these answers, such as adding a teammate, run ./setup.sh again.
     - It saves your answers in infra/org/terraform.tfvars and infra/access/terraform.tfvars, which git ignores. Later runs use those files instead of asking again. To change something, such as adding a teammate, edit the file and run ./setup.sh again. Anyone you remove from team_members loses their sign-in.
     - To change a role's permissions, edit infra/org/identity_center.tf and run ./setup.sh again.
     - setup.ps1 does the same thing as setup.sh, so wherever this README says setup.sh, PowerShell users can run setup.ps1. If PowerShell says running scripts is disabled, run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead.
-18. After the first deploy to each environment, AWS emails the alert address a subscription confirmation. Click the link in it, or alarm emails will not arrive. Each rebuild after a tear down sends a new one.
+18. After the first deploy to each environment, AWS emails a subscription confirmation to the alert address and to each teammate. Everyone has to click the link in it, or their alarm emails will not arrive. Each rebuild after a tear down sends new ones.
 19. Send your teammates the access portal URL. The first time they sign in, AWS emails them a code so they can set a password.
 
 # Tear Down
@@ -51,7 +51,7 @@ This folder sets up and tears down everything on AWS: the Organization with its 
 
 # Runbook
 
-Every alarm emails the alert address when it fires and again when it clears. To look into one, sign in through the access portal to the account that sent it, open CloudWatch, choose Dashboards, and open bga-dev or bga-prod. The dashboard's five sections match the steps below. In prod you can look but not change anything by hand, so every fix goes through a pull request.
+Every alarm emails the platform engineer when it fires and again when it clears. Teammates with the model-eng role also get the no-ruling, evaluation, and canary alarms, and teammates with the data-eng role also get the failed-upload alarm. To look into one, sign in through the access portal to the account that sent it, open CloudWatch, choose Dashboards, and open bga-dev or bga-prod. The dashboard's five sections match the steps below. In prod you can look but not change anything by hand, so every fix goes through a pull request.
 
 1. bga-ENV-lambda-errors: a Lambda function failed or timed out.
     - In section 1 of the dashboard, find which function had errors, then open its log group in CloudWatch Logs and read the error.
@@ -115,5 +115,5 @@ Every alarm emails the alert address when it fires and again when it clears. To 
 27. The dev website has no password. A password on the site would not protect the API, and it would add a secret to manage.
 28. setup.sh and full-teardown.sh each have a PowerShell version, setup.ps1 and full-teardown.ps1, so the platform engineer can set up or tear down from macOS, Linux, or Windows without extra tools. Each pair must do the same thing, so a change to one script goes into the other in the same commit.
 29. The tests live in one workflow, tests.yml. Pull requests into dev and main run it, so a failing test shows up before a merge, and the deploy workflow runs it as its first job. Keeping the test list in one file means the two can never disagree about what gets tested.
-30. Each environment has a CloudWatch dashboard and alarms, defined in infra/modules/app/monitoring.tf. The dashboard has five sections, infrastructure, pipeline, model, application, and business, and every alarm has a widget in its section. That includes the five canary alarms, which roll a failing model candidate back, and an alarm on each candidate's evaluation pass rate. Alarms email the budget alert address through one SNS topic per environment, in both dev and prod, so the platform engineer sees them working even while prod gets little traffic. The email reaches Terraform as a GitHub secret because the repo and its deploy logs are public.
+30. Each environment has a CloudWatch dashboard and alarms, defined in infra/modules/app/monitoring.tf. The dashboard has five sections, infrastructure, pipeline, model, application, and business, and every alarm has a widget in its section. That includes the five canary alarms, which roll a failing model candidate back, and an alarm on each candidate's evaluation pass rate. Alarms email the budget alert address through one SNS topic per environment, and the alarms a role owns also go to that role's topic, which emails its teammates. Both happen in dev and prod, so everyone sees them working even while prod gets little traffic. The emails reach Terraform as GitHub secrets because the repo and its deploy logs are public.
 31. Operational steps for alarms and rollbacks live in the Runbook section of this README rather than a separate file, to keep the number of docs small.

@@ -10,3 +10,13 @@ output "prod_account_id" {
 output "admin_user_name" {
   value = var.admin_user_name
 }
+
+# setup.sh saves this as the ROLE_ALERT_EMAILS GitHub secret, so each teammate gets
+# the alarms for their role.
+output "role_alert_emails" {
+  value = {
+    for role in ["model-eng", "data-eng", "frontend-eng"] :
+    role => [for member in values(var.team_members) : member.email if member.role == role]
+  }
+  sensitive = true
+}

@@ -45,3 +45,10 @@ variable "evaluation_pass_mark" {
   type        = number
   default     = 0.9
 }
+
+variable "role_alert_emails" {
+  description = "Teammates' emails by role (model-eng, data-eng, frontend-eng), for role alarm emails. The deploy workflow sets it from the ROLE_ALERT_EMAILS GitHub secret."
+  type        = map(list(string))
+  default     = {}
+  sensitive   = true
+}

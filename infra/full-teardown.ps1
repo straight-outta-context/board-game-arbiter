@@ -129,6 +129,7 @@ try {
       Test-Command { gh variable delete $NAME --repo $REPO } | Out-Null
     }
     Test-Command { gh secret delete ALERT_EMAIL --repo $REPO } | Out-Null
+    Test-Command { gh secret delete ROLE_ALERT_EMAILS --repo $REPO } | Out-Null
   }
 
   # 1. Destroy each environment, prod first.
