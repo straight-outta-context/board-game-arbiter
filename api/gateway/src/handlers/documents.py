@@ -38,9 +38,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         raw_prefix = os.environ.get("BGA_RAW_PREFIX", "raw/").strip("/")
         raw_key = f"{raw_prefix}/{document_id}{extension}"
 
-        # TODO: the indexer rejects any game_id not in model/arbiter/games.json, and
-        # this slug only matches it for simple names. See "Unknown games" in
-        # data_pipeline/README.md.
+        # The indexer rejects any game_id not in model/arbiter/games.json, and this
+        # slug only matches it for simple names. See https://github.com/straight-outta-context/board-game-arbiter/issues/14.
         pipeline_metadata = {
             **metadata,
             "game_id": metadata.get("game_id") or _slug(metadata["game_name"]),

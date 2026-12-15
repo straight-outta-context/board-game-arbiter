@@ -1,18 +1,18 @@
 # Data ingestion
 
-The data bucket is defined in infra/modules/app/data_ingestion.tf, alongside the model storage in model.tf. This contribution owns the S3 bucket and its storage settings. The dev and prod stacks use readable defaults board-game-arbiter-data-dev and board-game-arbiter-data-prod. To handle an S3 global-name collision, set the root Terraform variable data_bucket_name in that environment's tfvars.
+The data bucket is defined in infra/modules/app/data_pipeline.tf, along with the rest of the pipeline. This contribution owns the S3 bucket and its storage settings. The dev and prod stacks use readable defaults board-game-arbiter-data-dev and board-game-arbiter-data-prod. To handle an S3 global-name collision, set the root Terraform variable data_bucket_name in that environment's tfvars.
 
 The bucket holds originals and generated artifacts directly under `raw/`, `extracted/`, and `chunks/`. The API uploads each original to `raw/` and starts the processing workflow. The processor reads from `raw/` and writes extracted text and chunk JSONL to the other two prefixes.
 
 The processor Lambda, indexer Lambda, state machine and their IAM roles are in `infra/modules/app/data_pipeline.tf`. Each upload runs:
 
-    POST /v1/documents -> raw/<id>.pdf -> StartExecution on bga-<env>-ingestion
-      1. ProcessDocument (processor Lambda): raw/<id>.pdf -> extracted/<id>.jsonl, chunks/<id>.jsonl
+    POST /v1/documents -> raw/<id>.<ext> -> StartExecution on bga-<env>-ingestion
+      1. ProcessDocument (processor Lambda): raw/<id>.<ext> -> extracted/<id>.jsonl, chunks/<id>.jsonl
       2. IndexChunks (indexer Lambda): chunks/<id>.jsonl -> S3 Vectors index, via model/arbiter/index.py
 
 Each step retries Lambda service errors three times. Any other error ends the run in `IngestionFailed`, with the error and cause visible in the Step Functions console. The execution is named after the `document_id`.
 
-The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
+Uploads can be PDF, plain text (.txt), or HTML (.html or .htm) files. The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
 
 ## Connect the API to the processor
 
@@ -65,7 +65,7 @@ The `IndexChunks` step indexes each document automatically. `lambda_handlers/ind
     python -m pip install -r requirements.txt
     python -m arbiter.index s3://<bucket>/chunks/
 
-### Unknown games (TODO: decide)
+### Unknown games
 
 The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`). The upload still lands in `raw/` and gets chunked, but the run fails at `IndexChunks`, so the document never becomes searchable.
 
