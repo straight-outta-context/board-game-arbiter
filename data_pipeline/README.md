@@ -12,6 +12,8 @@ The processor Lambda, indexer Lambda, state machine and their IAM roles are in `
 
 Each step retries Lambda service errors three times. Any other error ends the run in `IngestionFailed`, with the error and cause visible in the Step Functions console. The execution is named after the `document_id`.
 
+The indexer Lambda is limited to one concurrent execution so simultaneous uploads do not send overlapping embedding workloads to Bedrock. Additional indexer invocations are retried by Step Functions when Lambda reports a transient invocation throttle. Within an indexing run, Bedrock throttling and temporary service errors are retried with backoff by the model embedding code; if those retries are exhausted, the run fails and can be rerun.
+
 Uploads can be PDF, plain text (.txt), or HTML (.html or .htm) files. The processor accepts unencrypted PDFs and PDFs that can be opened with a blank password. PDFs requiring a non-empty password still fail with a clear error. The Lambda package installs pypdf's `crypto` extra for encrypted PDF support.
 
 ## Connect the API to the processor

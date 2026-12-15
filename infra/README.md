@@ -65,7 +65,7 @@ Every alarm emails the platform engineer when it fires and again when it clears.
     - If it started right after a deploy, roll back the code as in the last step.
 4. bga-ENV-api-5xx: the API returned server errors.
     - In section 4, see which requests failed, then read the chat function's log for lines that start with "Unhandled error".
-    - Check section 1 for Bedrock errors or throttling. Those come from AWS, not our code, and usually clear on their own. If Bedrock throttling keeps happening, avoid running evaluation bursts, and ask AWS for a higher Bedrock quota in Service Quotas.
+    - Check section 1 for Bedrock errors or throttling. The ingestion indexer retries temporary Bedrock failures and allows only one indexer Lambda execution at a time. Chat and evaluation calls can still be throttled; avoid running evaluation bursts, and ask AWS for a higher Bedrock quota in Service Quotas if throttling continues.
     - If it started right after a deploy, roll back the code as in the last step.
 5. bga-ENV-chat-latency: chat answers are slow.
     - In section 4, the answer time split shows whether search or the model is slow. Section 1 shows Bedrock's own latency.
