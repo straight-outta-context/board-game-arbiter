@@ -25,3 +25,6 @@ frontend/dist/
 *.tfplan
 *.tfvars
 crash.log
+
+# Evaluation
+evaluation/evaluation_results/
