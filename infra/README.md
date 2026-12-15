@@ -56,17 +56,17 @@ Every alarm emails the alert address when it fires and again when it clears. To 
 1. bga-ENV-lambda-errors: a Lambda function failed or timed out.
     - In section 1 of the dashboard, find which function had errors, then open its log group in CloudWatch Logs and read the error.
     - If it is the processor or indexer, follow step 2 as well. If it is the chat function, follow step 4 as well.
-    - If it started right after a deploy, roll back the code as in step 8.
+    - If it started right after a deploy, roll back the code as in the last step.
 2. bga-ENV-upload-failed: a rulebook upload did not become searchable.
     - Open Step Functions, choose bga-ENV-ingestion, and open the failed run. The error and its cause are shown on the failed step.
     - Common causes are a game that is not in model/arbiter/games.json and a PDF that needs a password. Tell whoever uploaded it, and upload it again once the cause is fixed.
 3. bga-ENV-no-ruling-rate: most recent answers found no ruling.
     - In section 3, check whether the retrieved passages suddenly got farther away. If so, ask the model engineer to check that the vector index still has chunks for that game.
-    - If it started right after a deploy, roll back the code as in step 8.
+    - If it started right after a deploy, roll back the code as in the last step.
 4. bga-ENV-api-5xx: the API returned server errors.
     - In section 4, see which requests failed, then read the chat function's log for lines that start with "Unhandled error".
     - Check section 1 for Bedrock errors or throttling. Those come from AWS, not our code, and usually clear on their own. If Bedrock throttling keeps happening, avoid running evaluation bursts, and ask AWS for a higher Bedrock quota in Service Quotas.
-    - If it started right after a deploy, roll back the code as in step 8.
+    - If it started right after a deploy, roll back the code as in the last step.
 5. bga-ENV-chat-latency: chat answers are slow.
     - In section 4, the answer time split shows whether search or the model is slow. Section 1 shows Bedrock's own latency.
     - Slow model answers usually come from AWS and pass. If search is slow, or it lasts more than a day, tell the model engineer.
@@ -76,7 +76,10 @@ Every alarm emails the alert address when it fires and again when it clears. To 
 7. bga-ENV-daily-bedrock-spend: one day's estimated Bedrock spend passed a thirtieth of the monthly budget.
     - In section 5, check tokens per answer and questions per day. Evaluation runs count too, so check whether a deploy ran the evaluation several times that day.
     - If spending keeps climbing and the cause cannot be fixed quickly, run the Tear down workflow for that environment. Everything comes back with the next deploy.
-8. Rolling back code: revert the pull request that caused the problem. On GitHub, open the merged pull request and choose Revert, which opens a new pull request. Merging it into dev deploys the fix to dev, and a pull request from dev into main takes it to prod. Prompt and answer settings live in the code, so they roll back the same way.
+8. bga-ENV-candidate-error-rate, -errors, -latency, -dependency-errors, or -configuration-errors: a newly approved model version failed during its two-hour canary.
+    - Nothing needs doing to protect users. The canary rolls the candidate back as soon as one of these fires, and the email is the record that it happened.
+    - Tell the model engineer which alarm fired. The canary widget in section 3 and the chat function's log show what went wrong. The candidate stays approved in the registry, so it needs fixing and registering again rather than approving again.
+9. Rolling back code: revert the pull request that caused the problem. On GitHub, open the merged pull request and choose Revert, which opens a new pull request. Merging it into dev deploys the fix to dev, and a pull request from dev into main takes it to prod. Prompt and answer settings live in the code, so they roll back the same way.
 
 # Decision Log
 

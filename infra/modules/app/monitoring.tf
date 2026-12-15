@@ -168,6 +168,87 @@ resource "aws_cloudwatch_metric_alarm" "no_ruling_rate" {
   }
 }
 
+# Canary alarms. The model release workflow sends 10% of requests to a newly approved
+# model version for two hours. If any of these fire, an EventBridge rule in routing.tf
+# rolls the candidate back at once, and the promotion Lambda checks them before
+# promoting. The names must match _alarm_names() in model_promotion.py.
+
+locals {
+  candidate_dimensions = { Environment = var.environment, Role = "candidate" }
+
+  candidate_alarms = {
+    errors = {
+      metric      = "ApplicationErrors", stat = "Sum", threshold = 3, periods = 1
+      description = "At least three candidate application errors in five minutes."
+    }
+    latency = {
+      metric      = "TotalLatency", stat = "p95", threshold = 25000, periods = 3
+      description = "Candidate p95 latency is at least 25 seconds for fifteen minutes."
+    }
+    dependency-errors = {
+      metric      = "DependencyErrors", stat = "Sum", threshold = 2, periods = 1
+      description = "At least two candidate dependency errors in five minutes."
+    }
+    configuration-errors = {
+      metric      = "ConfigurationErrors", stat = "Sum", threshold = 1, periods = 1
+      description = "Any candidate prompt-loading or configuration error."
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "candidate" {
+  for_each = local.candidate_alarms
+
+  alarm_name          = "${local.monitoring_name}-candidate-${each.key}"
+  alarm_description   = "${each.value.description} The candidate is rolled back automatically. See Runbook in infra/README.md."
+  namespace           = "BGA/Model"
+  metric_name         = each.value.metric
+  dimensions          = local.candidate_dimensions
+  statistic           = each.value.stat == "Sum" ? "Sum" : null
+  extended_statistic  = each.value.stat == "Sum" ? null : each.value.stat
+  period              = 300
+  evaluation_periods  = each.value.periods
+  datapoints_to_alarm = each.value.periods
+  threshold           = each.value.threshold
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "candidate_error_rate" {
+  alarm_name          = "${local.monitoring_name}-candidate-error-rate"
+  alarm_description   = "Candidate application error rate is at least 5% for ten minutes. The candidate is rolled back automatically. See Runbook in infra/README.md."
+  evaluation_periods  = 2
+  datapoints_to_alarm = 2
+  threshold           = 5
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+
+  dynamic "metric_query" {
+    for_each = { errors = "ApplicationErrors", requests = "Requests" }
+    content {
+      id = metric_query.key
+      metric {
+        namespace   = "BGA/Model"
+        metric_name = metric_query.value
+        dimensions  = local.candidate_dimensions
+        stat        = "Sum"
+        period      = 300
+      }
+    }
+  }
+
+  metric_query {
+    id          = "rate"
+    label       = "Candidate error rate (%)"
+    return_data = true
+    expression  = "IF(requests>0,100*errors/requests,0)"
+  }
+}
+
 # 4. Application
 
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
@@ -294,7 +375,7 @@ locals {
       type = "alarm", width = 24, height = 3
       properties = {
         title = "Alarms"
-        alarms = [
+        alarms = concat([
           aws_cloudwatch_metric_alarm.lambda_errors.arn,
           aws_cloudwatch_metric_alarm.upload_failed.arn,
           aws_cloudwatch_metric_alarm.no_ruling_rate.arn,
@@ -302,7 +383,8 @@ locals {
           aws_cloudwatch_metric_alarm.chat_latency.arn,
           aws_cloudwatch_metric_alarm.health_check.arn,
           aws_cloudwatch_metric_alarm.daily_spend.arn,
-        ]
+          aws_cloudwatch_metric_alarm.candidate_error_rate.arn,
+        ], [for alarm in aws_cloudwatch_metric_alarm.candidate : alarm.arn])
       }
     },
 
@@ -371,6 +453,21 @@ locals {
         region = local.region
         view   = "timeSeries"
         query  = "${local.log_query_prefix} | parse @message /\"distances\": \\[(?<closest>[0-9.]+)/ | stats avg(closest) as average, pct(closest, 90) as worst_10_percent by bin(1h)"
+      }
+    },
+
+    {
+      type = "metric", width = 24, height = 6
+      properties = {
+        title  = "Canary: the candidate version's requests, errors, and p95 latency (empty when no canary runs)"
+        region = local.region
+        view   = "timeSeries"
+        period = 300
+        metrics = [
+          ["BGA/Model", "Requests", "Environment", var.environment, "Role", "candidate", { stat = "Sum", label = "Requests" }],
+          ["BGA/Model", "ApplicationErrors", "Environment", var.environment, "Role", "candidate", { stat = "Sum", label = "Errors" }],
+          ["BGA/Model", "TotalLatency", "Environment", var.environment, "Role", "candidate", { stat = "p95", label = "p95 latency (ms)", yAxis = "right" }],
+        ]
       }
     },
 

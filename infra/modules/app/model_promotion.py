@@ -1,11 +1,13 @@
-"""Run the two-hour candidate canary, promotion, and immediate rollback."""
+"""Run the two-hour candidate canary, promotion, and immediate rollback.
+
+The five candidate alarms live in monitoring.tf. This function only reads them.
+The names below must match the alarm names there.
+"""
 
 import json
 import os
 
 import boto3
-
-NAMESPACE = "BGA/Model"
 
 
 def _current():
@@ -40,13 +42,6 @@ def _deploy(routing, description):
     )
 
 
-def _dimensions(version):
-    return [
-        {"Name": "Environment", "Value": os.environ["BGA_ENVIRONMENT"]},
-        {"Name": "ModelVersion", "Value": str(version)},
-    ]
-
-
 def _alarm_names():
     prefix = f"bga-{os.environ['BGA_ENVIRONMENT']}-candidate-"
     return {
@@ -56,68 +51,6 @@ def _alarm_names():
         "dependency": prefix + "dependency-errors",
         "configuration": prefix + "configuration-errors",
     }
-
-
-def _put_alarms(version):
-    client = boto3.client("cloudwatch")
-    dimensions = _dimensions(version)
-    names = _alarm_names()
-    metric = lambda name: {
-        "Namespace": NAMESPACE, "MetricName": name, "Dimensions": dimensions,
-    }
-    client.put_metric_alarm(
-        AlarmName=names["error_rate"],
-        AlarmDescription="Candidate application error rate is at least 5% for ten minutes.",
-        Metrics=[
-            {"Id": "errors", "MetricStat": {
-                "Metric": metric("ApplicationErrors"), "Period": 300, "Stat": "Sum",
-            }, "ReturnData": False},
-            {"Id": "requests", "MetricStat": {
-                "Metric": metric("Requests"), "Period": 300, "Stat": "Sum",
-            }, "ReturnData": False},
-            {"Id": "rate", "Expression": "IF(requests>0,100*errors/requests,0)",
-             "Label": "Candidate error rate", "ReturnData": True},
-        ],
-        EvaluationPeriods=2,
-        DatapointsToAlarm=2,
-        Threshold=5,
-        ComparisonOperator="GreaterThanOrEqualToThreshold",
-        TreatMissingData="notBreaching",
-    )
-
-    definitions = [
-        (names["errors"], "ApplicationErrors", "Sum", 3, 1,
-         "At least three candidate application errors in five minutes."),
-        (names["latency"], "TotalLatency", "p95", 25000, 3,
-         "Candidate p95 latency is at least 25 seconds for fifteen minutes."),
-        (names["dependency"], "DependencyErrors", "Sum", 2, 1,
-         "At least two candidate dependency errors in five minutes."),
-        (names["configuration"], "ConfigurationErrors", "Sum", 1, 1,
-         "Any candidate prompt-loading or configuration error."),
-    ]
-    for name, metric_name, statistic, threshold, periods, description in definitions:
-        request = {
-            "AlarmName": name,
-            "AlarmDescription": description,
-            "Namespace": NAMESPACE,
-            "MetricName": metric_name,
-            "Dimensions": dimensions,
-            "Period": 300,
-            "EvaluationPeriods": periods,
-            "DatapointsToAlarm": periods,
-            "Threshold": threshold,
-            "ComparisonOperator": "GreaterThanOrEqualToThreshold",
-            "TreatMissingData": "notBreaching",
-        }
-        if statistic.startswith("p"):
-            request["ExtendedStatistic"] = statistic
-        else:
-            request["Statistic"] = statistic
-        client.put_metric_alarm(**request)
-
-
-def _delete_alarms():
-    boto3.client("cloudwatch").delete_alarms(AlarmNames=list(_alarm_names().values()))
 
 
 def _introduce(event):
@@ -140,7 +73,6 @@ def _introduce(event):
     if routing.get("stable_version") == version:
         return {"candidate_version": version, "unchanged": True}
     routing.update(candidate_version=version, candidate_percent=int(os.environ["CANARY_PERCENT"]))
-    _put_alarms(version)
     _deploy(routing, f"Registry version {version} at {os.environ['CANARY_PERCENT']}%")
     return {"candidate_version": version}
 
@@ -152,7 +84,6 @@ def _rollback(version=None):
         return {"unchanged": True, **routing}
     routing.update(candidate_version=None, candidate_percent=0)
     _deploy(routing, f"Automatic rollback of registry version {current}")
-    _delete_alarms()
     return {"rolled_back": current, **routing}
 
 
@@ -167,7 +98,6 @@ def _complete(version):
         return _rollback(version)
     routing.update(stable_version=int(version), candidate_version=None, candidate_percent=0)
     _deploy(routing, f"Automatic promotion of registry version {version} after two hours")
-    _delete_alarms()
     return {"promoted": int(version), **routing}
 
 

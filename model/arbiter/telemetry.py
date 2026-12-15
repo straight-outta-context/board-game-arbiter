@@ -76,9 +76,12 @@ def publish_candidate(settings, log, client=None):
         if client is None:
             import boto3
             client = boto3.client("cloudwatch", region_name=config.REGION)
+        # Labelled by role rather than version number, so the canary alarms in
+        # infra/modules/app/monitoring.tf can watch them without knowing the version.
+        # The version is still in the answer's log line.
         dimensions = [
             {"Name": "Environment", "Value": os.environ.get("ARBITER_ENVIRONMENT", "local")},
-            {"Name": "ModelVersion", "Value": str(settings.version)},
+            {"Name": "Role", "Value": "candidate"},
         ]
         metrics = [{"MetricName": "Requests", "Value": 1, "Unit": "Count", "Dimensions": dimensions}]
         if log.get("total_ms") is not None:

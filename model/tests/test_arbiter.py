@@ -516,7 +516,7 @@ def test_candidate_telemetry_emits_failure_and_latency_dimensions(monkeypatch):
     assert client.request["Namespace"] == "BGA/Model"
     assert client.request["MetricData"][0]["Dimensions"] == [
         {"Name": "Environment", "Value": "prod"},
-        {"Name": "ModelVersion", "Value": "7"},
+        {"Name": "Role", "Value": "candidate"},
     ]
 
 
