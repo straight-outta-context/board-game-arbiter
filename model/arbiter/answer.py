@@ -105,6 +105,7 @@ def answer_question(game_name, query, history=None, use_retrieval=True, settings
         raise
     finally:
         logger.info(json.dumps(log))
+        telemetry.publish_answer(log)
         telemetry.publish_candidate(settings, log)
 
 

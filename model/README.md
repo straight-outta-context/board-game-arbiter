@@ -224,6 +224,14 @@ appears in the function's CloudWatch log group.
 | `model_version`, `model_id`, `prompt_version` | Which registry version (null when none is set), model and prompt produced the answer |
 | `error` | The exception type, when `outcome` is `error` |
 
+In Lambda, each answer also prints a second line in CloudWatch's Embedded Metric Format, which
+CloudWatch turns into metrics in the `BGA/Answers` namespace with an `Environment` dimension:
+`TotalLatency`, `SearchLatency` and `ModelLatency` in milliseconds, `ClosestDistance` (the first
+retrieved passage's distance), and `InputTokens` and `OutputTokens`. The line holds only these
+numbers, never the question. `telemetry.py` builds it, and the dashboard and alarms in
+`infra/modules/app/monitoring.tf` read it. Keep both log lines' field names unchanged, or update
+`monitoring.tf` in the same change.
+
 ## Settings
 
 | Environment variable | Default |
