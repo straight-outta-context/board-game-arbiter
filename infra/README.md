@@ -1,5 +1,7 @@
 This folder sets up and tears down everything on AWS: the Organization with its dev and prod accounts, team sign-ins, the budget, GitHub's access to AWS, and the Terraform for each environment. The platform engineer owns it, except for each service's file in modules/app/, which belongs to the role that owns that service.
 
+To see how an environment is doing, sign in through the access portal to its account, open CloudWatch, choose Dashboards, and open bga-dev or bga-prod. The dashboard has five sections, and the Runbook section below explains each alarm on it. Its totals cover whatever time range is picked at the top of the dashboard.
+
 # First-Time Setup
 
 1. Create an AWS account at https://aws.amazon.com and sign in as the root user. Creating an Organization in step 4 moves the account to the Paid plan, and any Free plan credits are lost. If you have credits you want to use, use them before step 4.
