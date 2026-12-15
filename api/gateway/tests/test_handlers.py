@@ -130,7 +130,7 @@ def test_chat_exposes_unhandled_error_details_only_when_enabled(monkeypatch):
 def test_games_returns_model_game_list():
     result = games_handler({}, CONTEXT)
     assert result["statusCode"] == 200
-    assert decoded(result) == {"games": ["Catan", "Ticket to Ride: Europe"]}
+    assert decoded(result) == {"games": ["Catan", "Ticket to Ride: Europe", "Warhammer"]}
 
 
 def test_document_accepts_valid_metadata_and_pdf(monkeypatch):
