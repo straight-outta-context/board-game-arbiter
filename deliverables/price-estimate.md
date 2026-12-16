@@ -2,7 +2,7 @@
 
 Board Game Arbiter is a serverless application, so most of its cost grows with use. This estimate covers both the development and production environments in `us-east-1`. The development environment also has the separate evaluation API. Prices are in US dollars and were checked on December 15, 2026. They are estimates, not quotes; AWS can change its prices.
 
-The most useful planning figure is about **$0.005 per rules question**, plus about **$8 per month** for monitoring resources that exist even when nobody uses the application. At the expected class-project usage of 1,000 user questions and 200 evaluation questions per month, the project should cost about **$14 per month** before taxes.
+The most useful planning figure is about **$0.007 per rules question**, plus about **$8 per month** for monitoring resources that exist even when nobody uses the application. At the expected class-project usage of 1,000 user questions and 200 evaluation questions per month, the project should cost about **$17 per month** before taxes.
 
 ## Usage scenarios
 
@@ -15,10 +15,10 @@ The estimate uses three scenarios so that the result does not depend on one gues
 | Rulebooks uploaded per month | 5 | 20 | 100 |
 | Rulebooks retained | 20 | 100 | 500 |
 | Average extracted tokens per rulebook | 100,000 | 100,000 | 100,000 |
-| Average Claude input tokens per question | 3,000 | 3,000 | 3,000 |
+| Average Claude input tokens per question | 5,250 | 5,250 | 5,250 |
 | Average Claude output tokens per question | 300 | 300 | 300 |
 
-The token assumptions include the question, system instructions, and the five retrieved rulebook passages. A real bill should replace these assumptions with the token metrics already recorded by the application.
+The token assumptions include the question, system instructions, and the ten retrieved rulebook passages. A real bill should replace these assumptions with the token metrics already recorded by the application.
 
 ## Rates used
 
@@ -52,16 +52,16 @@ One question invokes Titan once to embed the question, queries S3 Vectors, calls
 
 | Component | Calculation | Cost per question |
 | --- | ---: | ---: |
-| Claude input | 3,000 / 1,000,000 × $1.10 | $0.003300 |
+| Claude input | 5,250 / 1,000,000 × $1.10 | $0.005775 |
 | Claude output | 300 / 1,000,000 × $5.50 | $0.001650 |
 | Titan question embedding | 100 / 1,000,000 × $0.02 | $0.000002 |
 | Lambda compute and request | 0.25 GB × 2.5 seconds × $0.0000133334, plus request | $0.000009 |
 | API Gateway request | $1.00 / 1,000,000 | $0.000001 |
 | S3 Vectors query request and small-index processing | Rounded allowance | $0.000003 |
 | AppConfig request | Two API calls × $0.0000002 | $0.0000004 |
-| **Total** | | **$0.004965** |
+| **Total** | | **$0.007440** |
 
-This rounds to **$0.005 per question**, or about **$4.97 per 1,000 questions**. A cold Lambda may receive the current AppConfig document, but configuration delivery is cached by warm Lambda environments and contributes only a few cents at these traffic levels.
+This rounds to **$0.007 per question**, or about **$7.44 per 1,000 questions**. A cold Lambda may receive the current AppConfig document, but configuration delivery is cached by warm Lambda environments and contributes only a few cents at these traffic levels.
 
 ## Per-upload cost
 
@@ -88,14 +88,14 @@ Amplify hosting uses the $0 Basic plan. IAM roles, the SageMaker Model Package G
 
 | Cost category | Class project | Moderate use | Higher use |
 | --- | ---: | ---: | ---: |
-| Questions, including evaluation | $5.96 | $54.62 | $521.33 |
+| Questions, including evaluation | $8.93 | $81.84 | $781.24 |
 | Rulebook processing | $0.01 | $0.06 | $0.29 |
 | Retained document and vector storage | $0.02 | $0.10 | $0.50 |
 | Monitoring baseline | $8.00 | $8.00 | $8.00 |
 | Logs, API metadata, and small request charges | $0.10 | $0.50 | $3.00 |
 | Amplify Basic hosting | $0.00 | $0.00 | $0.00 |
-| **Estimated monthly total** | **$14.09** | **$63.28** | **$533.12** |
-| **Planning range** | **$11–$17** | **$51–$76** | **$427–$640** |
+| **Estimated monthly total** | **$17.06** | **$90.50** | **$793.03** |
+| **Planning range** | **$14–$20** | **$72–$109** | **$634–$952** |
 
 The planning range is 20% below and above the calculated total. It covers changes in answer length, Lambda duration, log volume, and document size; it does not cover a model change or an unusual traffic spike.
 
