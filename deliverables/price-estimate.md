@@ -86,7 +86,7 @@ Terraform creates one HTTPS Route 53 health check and 13 CloudWatch alarm resour
 
 Amplify hosting uses the $0 Basic plan. IAM roles, the SageMaker Model Package Group, EventBridge rules, SNS topics without delivered notifications, S3 buckets without stored data, and the AppConfig application do not add a standing hourly charge. They are billed only when an associated priced operation occurs.
 
-The optional monthly BGG sync uses one Secrets Manager secret in each enabled environment. Its storage adds $0.40 per month for each enabled environment, plus a small number of secret retrieval and Lambda requests. The scenario totals below include one BGG secret for dev; enabling the sync in prod adds another $0.40 per month. Changed metadata also incurs the normal per-document processing and vector storage costs shown above.
+The monthly BGG sync uses one Secrets Manager secret in each environment, which Terraform creates even before a token is stored. Storage adds $0.40 per month for each environment, or $0.80 for dev and prod, plus a small number of secret retrieval and Lambda requests. Changed metadata also incurs the normal per-document processing and vector storage costs shown above.
 
 ## Monthly totals
 
@@ -96,11 +96,11 @@ The optional monthly BGG sync uses one Secrets Manager secret in each enabled en
 | Rulebook processing | $0.01 | $0.06 | $0.29 |
 | Retained document and vector storage | $0.02 | $0.10 | $0.50 |
 | Monitoring baseline | $8.00 | $8.00 | $8.00 |
-| BGG token secret (dev) | $0.40 | $0.40 | $0.40 |
+| BGG token secrets (dev and prod) | $0.80 | $0.80 | $0.80 |
 | Logs, API metadata, and small request charges | $0.10 | $0.50 | $3.00 |
 | Amplify Basic hosting | $0.00 | $0.00 | $0.00 |
-| **Estimated monthly total** | **$17.46** | **$90.90** | **$793.43** |
-| **Planning range** | **$14–$21** | **$73–$109** | **$635–$952** |
+| **Estimated monthly total** | **$17.86** | **$91.30** | **$793.83** |
+| **Planning range** | **$14–$21** | **$73–$110** | **$635–$953** |
 
 The planning range is 20% below and above the calculated total. It covers changes in answer length, Lambda duration, log volume, and document size; it does not cover a model change or an unusual traffic spike.
 

@@ -38,8 +38,6 @@ jobs:
       TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
       TF_VAR_role_alert_emails: ${{ secrets.ROLE_ALERT_EMAILS || '{}' }}
       TF_VAR_monthly_budget_usd: ${{ vars.MONTHLY_BUDGET_USD || '100' }}
-      # The ARN is environment-scoped in GitHub and points to the token stored in AWS Secrets Manager.
-      TF_VAR_bgg_api_token_secret_arn: ${{ vars.BGG_API_TOKEN_SECRET_ARN }}
       # The evaluation's pass mark. The evaluation step and the pass-rate alarm both read it.
       TF_VAR_evaluation_pass_mark: "0.90"
 

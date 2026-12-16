@@ -21,12 +21,6 @@ variable "data_bucket_name" {
   default     = null
 }
 
-variable "bgg_api_token_secret_arn" {
-  description = "Optional Secrets Manager ARN for the approved BGG XML API token; enables monthly BGG metadata sync."
-  type        = string
-  default     = null
-}
-
 variable "data_bucket_cors_allowed_origins" {
   description = "Additional browser origins allowed to use presigned upload URLs. The Amplify site is always included."
   type        = list(string)

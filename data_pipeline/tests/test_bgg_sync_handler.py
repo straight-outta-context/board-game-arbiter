@@ -96,3 +96,21 @@ def test_successful_unchanged_metadata_is_skipped(monkeypatch):
     assert result["results"][0]["status"] == "unchanged"
     assert sfn.started == []
     assert s3.puts == []
+
+
+class _SecretWithoutValue:
+    def get_secret_value(self, **kwargs):
+        error = Exception("no AWSCURRENT version")
+        error.response = {"Error": {"Code": "ResourceNotFoundException"}}
+        raise error
+
+
+def test_sync_is_skipped_until_a_token_is_stored(monkeypatch):
+    s3, sfn = _configure(monkeypatch, {})
+    monkeypatch.setattr(sync, "secrets", _SecretWithoutValue())
+
+    result = sync.lambda_handler({}, None)
+
+    assert result == {"results": [], "skipped": "no_token"}
+    assert sfn.started == []
+    assert s3.puts == []
