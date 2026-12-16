@@ -348,6 +348,16 @@ data "aws_iam_policy_document" "bgg_sync_access" {
     resources = [var.bgg_api_token_secret_arn]
   }
   statement {
+    sid       = "CheckBggSyncStatePrefix"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.data_pipeline.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["bgg-state/*"]
+    }
+  }
+  statement {
     actions   = ["s3:GetObject", "s3:PutObject"]
     resources = ["${aws_s3_bucket.data_pipeline.arn}/raw/*", "${aws_s3_bucket.data_pipeline.arn}/bgg-state/*"]
   }
