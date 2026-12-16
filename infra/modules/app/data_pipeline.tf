@@ -33,6 +33,7 @@ locals {
 locals {
   indexing_queue_name = "bga-${var.environment}-ingestion-indexing.fifo"
   indexing_dlq_name   = "bga-${var.environment}-ingestion-indexing-dlq.fifo"
+  bgg_sync_enabled    = var.bgg_api_token_secret_arn != null && trimspace(var.bgg_api_token_secret_arn) != ""
 }
 
 resource "aws_s3_bucket" "data_pipeline" {
@@ -127,6 +128,12 @@ variable "pipeline_log_retention_days" {
   description = "CloudWatch log retention for the pipeline Lambdas and state machine."
   type        = number
   default     = 14
+}
+
+variable "bgg_api_token_secret_arn" {
+  description = "Optional Secrets Manager ARN for the approved BGG XML API application token. Set to enable monthly metadata sync."
+  type        = string
+  default     = null
 }
 
 data "aws_region" "current" {}
@@ -319,6 +326,93 @@ resource "aws_lambda_event_source_mapping" "indexing_queue" {
   batch_size       = 1
   enabled          = true
   depends_on       = [aws_iam_role_policy.indexer_access]
+}
+
+# BGG metadata sync is enabled only when an approved application token is configured.
+resource "aws_iam_role" "bgg_sync" {
+  count              = local.bgg_sync_enabled ? 1 : 0
+  name               = "${local.pipeline_name}-bgg-sync"
+  assume_role_policy = data.aws_iam_policy_document.pipeline_lambda_assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "bgg_sync_logs" {
+  count      = local.bgg_sync_enabled ? 1 : 0
+  role       = aws_iam_role.bgg_sync[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+data "aws_iam_policy_document" "bgg_sync_access" {
+  count = local.bgg_sync_enabled ? 1 : 0
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [var.bgg_api_token_secret_arn]
+  }
+  statement {
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${aws_s3_bucket.data_pipeline.arn}/raw/*", "${aws_s3_bucket.data_pipeline.arn}/bgg-state/*"]
+  }
+  statement {
+    actions   = ["states:StartExecution"]
+    resources = [aws_sfn_state_machine.ingestion.arn]
+  }
+  statement {
+    actions   = ["states:DescribeExecution"]
+    resources = ["${replace(aws_sfn_state_machine.ingestion.arn, ":stateMachine:", ":execution:")}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "bgg_sync_access" {
+  count  = local.bgg_sync_enabled ? 1 : 0
+  name   = "${local.pipeline_name}-bgg-sync-access"
+  role   = aws_iam_role.bgg_sync[0].id
+  policy = data.aws_iam_policy_document.bgg_sync_access[0].json
+}
+
+resource "aws_lambda_function" "bgg_sync" {
+  count            = local.bgg_sync_enabled ? 1 : 0
+  function_name    = "${local.pipeline_name}-bgg-sync"
+  description      = "Fetches changed BoardGameGeek game metadata monthly"
+  role             = aws_iam_role.bgg_sync[0].arn
+  handler          = "lambda_handlers.bgg_sync_handler.lambda_handler"
+  runtime          = "python3.12"
+  architectures    = ["arm64"]
+  filename         = local.pipeline_package_path
+  source_code_hash = fileexists(local.pipeline_package_path) ? filebase64sha256(local.pipeline_package_path) : null
+  timeout          = 300
+  memory_size      = 256
+
+  environment {
+    variables = {
+      BGA_BUCKET                      = aws_s3_bucket.data_pipeline.bucket
+      BGA_INGESTION_STATE_MACHINE_ARN = aws_sfn_state_machine.ingestion.arn
+      BGA_BGG_TOKEN_SECRET_ARN        = var.bgg_api_token_secret_arn
+    }
+  }
+
+  depends_on = [aws_iam_role_policy_attachment.bgg_sync_logs, aws_iam_role_policy.bgg_sync_access]
+}
+
+resource "aws_cloudwatch_event_rule" "bgg_sync_monthly" {
+  count               = local.bgg_sync_enabled ? 1 : 0
+  name                = "${local.pipeline_name}-bgg-sync-monthly"
+  description         = "Refresh selected BGG game metadata on the first day of each month"
+  schedule_expression = "cron(0 8 1 * ? *)"
+}
+
+resource "aws_cloudwatch_event_target" "bgg_sync_monthly" {
+  count     = local.bgg_sync_enabled ? 1 : 0
+  rule      = aws_cloudwatch_event_rule.bgg_sync_monthly[0].name
+  target_id = "bgg-metadata-sync"
+  arn       = aws_lambda_function.bgg_sync[0].arn
+}
+
+resource "aws_lambda_permission" "bgg_sync_eventbridge" {
+  count         = local.bgg_sync_enabled ? 1 : 0
+  statement_id  = "AllowEventBridgeBggSync"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.bgg_sync[0].function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.bgg_sync_monthly[0].arn
 }
 
 # ---------------------------------------------------------------------------

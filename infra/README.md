@@ -1,5 +1,7 @@
 This folder sets up and tears down everything on AWS: the Organization with its dev and prod accounts, team sign-ins, the budget, GitHub's access to AWS, and the Terraform for each environment. The platform engineer owns it, except for each service's file in modules/app/, which belongs to the role that owns that service.
 
+The optional BGG metadata sync is part of `modules/app/data_pipeline.tf`. It creates a monthly EventBridge rule and a Lambda only when `bgg_api_token_secret_arn` is set in the environment Terraform variables. For GitHub deployments, configure the environment variable `BGG_API_TOKEN_SECRET_ARN` under the repository's `dev` or `prod` GitHub Environment. The deploy workflow passes it to Terraform; the value is the secret ARN, not the token. The referenced Secrets Manager secret must already exist in that AWS environment. For local Terraform applies, put the ARN in the ignored environment `terraform.tfvars` file. See [data ingestion](../data_pipeline/README.md#monthly-boardgamegeek-metadata-sync) for setup and operational details.
+
 To see how an environment is doing, sign in through the access portal to its account, open CloudWatch, choose Dashboards, and open bga-dev or bga-prod. The dashboard has five sections, and the Runbook section below explains each alarm on it. Its totals cover whatever time range is picked at the top of the dashboard.
 
 # First-Time Setup
