@@ -6,7 +6,9 @@
 
 - `handlers.chat.lambda_handler` — `POST /v1/chat`
 - `handlers.games.lambda_handler` — `GET /v1/games`
-- `handlers.documents.lambda_handler` — `POST /v1/documents`
+- `handlers.documents.lambda_handler` — `POST /v1/documents`, which returns a five-minute presigned URL for the existing data bucket's `raw/` prefix
+- `handlers.document_ingestion.lambda_handler` — `POST /v1/documents/{document_id}/ingestion`, which verifies the uploaded object and starts the existing ingestion state machine
+- `handlers.document_status.lambda_handler` — `GET /v1/documents/{document_id}`
 
 `app.lambda_handler` dispatches on the event's `routeKey`, so all routes can also point to one Lambda. The handlers import the model's `arbiter` package, which Terraform bundles with them, and boto3, which comes from the Lambda runtime.
 

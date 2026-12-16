@@ -9,9 +9,10 @@ import yaml
 
 from handlers.chat import lambda_handler as chat_handler
 from handlers.documents import lambda_handler as documents_handler
+from handlers.document_ingestion import lambda_handler as document_ingestion_handler
 from handlers.document_status import lambda_handler as document_status_handler
 from handlers.games import lambda_handler as games_handler
-from test_handlers import multipart
+from test_handlers import json_event, upload_request
 
 
 CONTEXT = SimpleNamespace(aws_request_id="req_contract_test")
@@ -84,17 +85,32 @@ def test_games_response_matches_openapi_types():
     assert_matches("GamesResponse", body(result))
 
 
-def test_document_metadata_and_response_match_openapi_types(monkeypatch):
+def test_document_upload_and_ingestion_match_openapi_types(monkeypatch):
     class Client:
-        def put_object(self, **kwargs):
-            pass
+        def generate_presigned_url(self, operation, **kwargs):
+            return "https://uploads.example/rules"
 
+    monkeypatch.setenv("BGA_RAW_BUCKET", "test-bucket")
+    monkeypatch.setattr("handlers.documents._aws_client", lambda service: Client())
+    upload = upload_request()
+    assert_matches("CreateDocumentUploadRequest", upload)
+    result = documents_handler(json_event(upload), CONTEXT)
+    assert result["statusCode"] == 201
+    assert_matches("CreateDocumentUploadResponse", body(result))
+
+    class S3Client:
+        def head_object(self, **kwargs):
+            return {"ContentLength": 100, "ContentType": "application/pdf"}
+
+    class StepFunctionsClient:
         def start_execution(self, **kwargs):
             pass
 
-    monkeypatch.setenv("BGA_RAW_BUCKET", "test-bucket")
     monkeypatch.setenv("BGA_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:123:stateMachine:test")
-    monkeypatch.setattr("handlers.documents._aws_client", lambda service: Client())
+    monkeypatch.setattr(
+        "handlers.document_ingestion._aws_client",
+        lambda service: S3Client() if service == "s3" else StepFunctionsClient(),
+    )
     metadata = {
         "game_name": "Catan",
         "authority": "official",
@@ -102,9 +118,13 @@ def test_document_metadata_and_response_match_openapi_types(monkeypatch):
         "player_count": {"min": 3, "max": 4},
     }
     assert_matches("DocumentMetadata", metadata)
-    result = documents_handler(multipart(metadata), CONTEXT)
+    ingestion = {"metadata": metadata, **upload}
+    assert_matches("StartDocumentIngestionRequest", ingestion)
+    result = document_ingestion_handler(
+        json_event(ingestion, document_id=body(result)["document_id"]), CONTEXT
+    )
     assert result["statusCode"] == 202
-    assert_matches("UploadDocumentResponse", body(result))
+    assert_matches("StartDocumentIngestionResponse", body(result))
 
 
 def test_error_response_matches_openapi_types():

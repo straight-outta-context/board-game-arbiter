@@ -2,11 +2,11 @@
 
 The data bucket is defined in infra/modules/app/data_pipeline.tf, along with the rest of the pipeline. This contribution owns the S3 bucket and its storage settings. The dev and prod stacks use readable defaults board-game-arbiter-data-dev and board-game-arbiter-data-prod. To handle an S3 global-name collision, set the root Terraform variable data_bucket_name in that environment's tfvars.
 
-The bucket holds originals and generated artifacts directly under `raw/`, `extracted/`, and `chunks/`. The API uploads each original to `raw/` and starts the processing workflow. The processor reads from `raw/` and writes extracted text and chunk JSONL to the other two prefixes.
+The bucket holds originals and generated artifacts directly under `raw/`, `extracted/`, and `chunks/`. The browser uploads each original directly to `raw/` with a presigned URL from the API, then the API starts the processing workflow. The processor reads from `raw/` and writes extracted text and chunk JSONL to the other two prefixes.
 
 The processor Lambda, indexer Lambda, FIFO indexing queue, dead-letter queue and state machine are in `infra/modules/app/data_pipeline.tf`. Each upload runs:
 
-    POST /v1/documents -> raw/<id>.<ext> -> StartExecution on bga-<env>-ingestion
+    POST /v1/documents -> presigned PUT to raw/<id>.<ext> -> POST /v1/documents/<id>/ingestion -> StartExecution on bga-<env>-ingestion
       1. ProcessDocument (processor Lambda): raw/<id>.<ext> -> extracted/<id>.jsonl, chunks/<id>.jsonl
       2. IndexChunks (Step Functions callback task): puts a job on the FIFO queue and waits for the indexer Lambda to report completion.
       3. Indexer Lambda: chunks/<id>.jsonl -> S3 Vectors index, via model/arbiter/index.py
@@ -19,11 +19,12 @@ Uploads can be PDF, plain text (.txt), or HTML (.html or .htm) files. The proces
 
 ## Connect the API to the processor
 
-The API's document-upload handler should perform these steps after validating the uploaded file and request metadata:
+The API and browser perform these steps before the processor runs:
 
-1. Generate a `document_id` and upload the original file to the bucket exported as `data_bucket_name`, using a key under `raw/`, such as `raw/<document_id>.pdf`.
-2. Call `StartExecution` on the deployed `data-ingestion` state machine, passing the bucket name, raw object key, document ID, and normalized metadata in the JSON input below.
-3. Return the document ID and processing status to the caller. The state machine passes its input unchanged to `lambda_handlers.processor_handler.lambda_handler` and returns the processor result.
+1. `POST /v1/documents` generates a `document_id` and a five-minute presigned S3 PUT URL for the bucket exported as `data_bucket_name`, using a key under `raw/`, such as `raw/<document_id>.pdf`.
+2. The browser uses that URL to upload the original directly into the same data bucket.
+3. `POST /v1/documents/<document_id>/ingestion` verifies that the object exists, then calls `StartExecution` on the deployed ingestion state machine with the bucket name, raw object key, document ID, and normalized metadata in the JSON input below.
+4. The state machine passes its input unchanged to `lambda_handlers.processor_handler.lambda_handler`; the existing processor, queue, and indexer steps are unchanged.
 
 The processor Lambda should run the package built above with Python 3.12 and these environment variables (the prefixes and chunk settings can be configured to match the shared module):
 
@@ -72,7 +73,7 @@ The `IndexChunks` step enqueues each document and waits for the queue-triggered 
 
 The indexer stops on any chunk whose `game_id` is not in `model/arbiter/games.json` (today: `catan`, `ticket-to-ride-europe`, `warhammer`). The upload still lands in `raw/` and gets chunked, but the run fails at `IndexChunks`, so the document never becomes searchable.
 
-The API doesn't accept a `game_id` yet. It builds one by slugifying `game_name` (see `_slug` in `api/gateway/src/handlers/documents.py`). That works for simple names like "Catan", but "Ticket to Ride: Europe" becomes `ticket-to-ride-europe` only by luck of the punctuation, and a slightly different spelling makes a new, unknown id.
+The API doesn't accept a `game_id` yet. It builds one by slugifying `game_name` (see `_slug` in `api/gateway/src/handlers/document_ingestion.py`). That works for simple names like "Catan", but "Ticket to Ride: Europe" becomes `ticket-to-ride-europe` only by luck of the punctuation, and a slightly different spelling makes a new, unknown id.
 
 Options to discuss:
 
@@ -80,7 +81,7 @@ Options to discuss:
 - **API sends a `game_id`:** add an optional `game_id` field to the upload metadata, and check it, or the slugified `game_name`, against `games.json`.
 - **Automatic:** move the game list out of the code into something the pipeline can write to, such as a DynamoDB table or an S3 JSON file. A new game then gets registered on its first upload. This touches the model game registry (`config.GAMES`) and `GET /v1/games`, so coordinate the change across both components.
 
-The API also returns `202 processing` without a way to check status later. A status endpoint could read the execution named after the `document_id`.
+The frontend checks the execution named after the `document_id` through `GET /v1/documents/<document_id>` until it finishes.
 
 ## Build the Lambda package
 
@@ -106,7 +107,7 @@ No AWS access needed. From the repository root:
 
 All of these are defined in Terraform:
 
-- **API role:** `s3:PutObject` on `raw/*` and `states:StartExecution` on the state machine.
+- **API role:** `s3:PutObject` and `s3:GetObject` on `raw/*`, plus `states:StartExecution` on the state machine. `PutObject` signs the browser's direct upload, and `GetObject` permits the ingestion route's object metadata check.
 - **Processor role:** `s3:GetObject` on `raw/*`, `s3:PutObject` on `extracted/*` and `chunks/*`, and CloudWatch Logs.
 - **Indexer role:** receive and delete messages from the indexing queue, list and read `chunks/*`, call Titan Embed v2 and write vectors, and call `states:SendTaskSuccess` or `states:SendTaskFailure` to resume the waiting workflow.
 - **State machine role:** `lambda:InvokeFunction` on the processor Lambda and `sqs:SendMessage` on the indexing queue, plus CloudWatch log delivery.

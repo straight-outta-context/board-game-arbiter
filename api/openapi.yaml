@@ -14,4 +14,6 @@ paths:
     $ref: ./paths/documents.yaml
   /documents/{document_id}:
     $ref: ./paths/document-status.yaml
+  /documents/{document_id}/ingestion:
+    $ref: ./paths/document-ingestion.yaml
 

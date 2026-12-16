@@ -197,11 +197,31 @@ export default function App() {
       const value = fields.get(key)?.trim();
       if (value) metadata[key] = value;
     });
-    const body = new FormData();
-    body.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-    body.append("file", fields.get("file"));
+    const file = fields.get("file");
+    const contentType = file.type || "application/pdf";
     try {
-      const data = await apiRequest(apiUrl, "/v1/documents", { method: "POST", body });
+      const upload = await apiRequest(apiUrl, "/v1/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, content_type: contentType }),
+      });
+      const uploadResponse = await fetch(upload.upload_url, {
+        method: "PUT",
+        headers: upload.upload_headers,
+        body: file,
+      });
+      if (!uploadResponse.ok) {
+        throw new EndpointError(uploadResponse.status, {}, await uploadResponse.text());
+      }
+      const data = await apiRequest(
+        apiUrl,
+        `/v1/documents/${encodeURIComponent(upload.document_id)}/ingestion`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ metadata, filename: file.name, content_type: contentType }),
+        },
+      );
       form.reset();
       setUploadStatus({
         type: "loading",

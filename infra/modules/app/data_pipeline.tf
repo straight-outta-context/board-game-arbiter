@@ -1,7 +1,7 @@
 # Data pipeline: the bucket that holds uploaded rulebooks and what is made from them,
 # the processor and indexer Lambdas, the FIFO indexing queue, and the state machine.
 #
-#   POST /v1/documents -> raw/<id>.<ext> -> StartExecution
+#   Presigned browser PUT -> raw/<id>.<ext> -> POST ingestion -> StartExecution
 #     1. ProcessDocument: raw/<id>.<ext> -> extracted/<id>.jsonl + chunks/<id>.jsonl
 #     2. IndexChunks:     sends a FIFO queue job and waits for the worker callback
 #     3. Indexer Lambda:  chunks/<id>.jsonl -> embeddings in the S3 Vectors index
@@ -21,7 +21,7 @@ variable "data_bucket_name" {
 }
 
 variable "data_bucket_cors_allowed_origins" {
-  description = "Browser origins allowed to upload with a future presigned URL."
+  description = "Browser origins allowed to upload with a presigned URL."
   type        = list(string)
   default     = ["http://localhost:3000", "http://localhost:5173"]
 }
@@ -80,7 +80,7 @@ resource "aws_s3_bucket_cors_configuration" "data_pipeline" {
   cors_rule {
     allowed_headers = ["*"]
     allowed_methods = ["PUT", "HEAD"]
-    allowed_origins = var.data_bucket_cors_allowed_origins
+    allowed_origins = distinct(concat(var.data_bucket_cors_allowed_origins, [local.site_url]))
     expose_headers  = ["ETag"]
     max_age_seconds = 3000
   }

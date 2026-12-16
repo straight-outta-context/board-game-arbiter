@@ -12,7 +12,7 @@ from lambda_handlers import indexer_handler, processor_handler
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE_MACHINE_TF = ROOT / "infra" / "modules" / "app" / "data_pipeline.tf"
-DOCUMENTS_HANDLER = ROOT / "api" / "gateway" / "src" / "handlers" / "documents.py"
+DOCUMENTS_HANDLER = ROOT / "api" / "gateway" / "src" / "handlers" / "document_ingestion.py"
 
 
 def _index_chunks_payload_paths():
