@@ -42,8 +42,32 @@ function userText(value) {
     .replace(DOCUMENT_ID_PATTERN, "the document");
 }
 
+function sourceUrl(value) {
+  try {
+    const url = new URL(String(value ?? ""));
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function bodyText(value) {
+  return userText(value).replace(
+    /(\p{L})[\s\p{Cf}]+\p{Lu}[\s\p{Cf}]+(?=\p{L})/gu,
+    "$1 ",
+  );
+}
+
+function sectionText(value) {
+  const text = userText(value).trim();
+  return text.replace(
+    /(\p{Ll})[\p{Cf}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*\p{Lu}$/u,
+    "$1",
+  );
+}
+
 function excerptText(excerpt, section) {
-  const text = userText(excerpt).trim();
+  const text = bodyText(excerpt).trim();
   const heading = userText(section).trim();
   if (!heading) return text;
 
@@ -130,6 +154,16 @@ function Status({ value }) {
   );
 }
 
+function SourceDetail({ label, value, children }) {
+  if (value === undefined || value === null || value === "") return null;
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{children || String(value)}</dd>
+    </>
+  );
+}
+
 export default function App() {
   const apiUrl = DEFAULT_URL;
   const [games, setGames] = useState([]);
@@ -192,7 +226,7 @@ export default function App() {
       authority: fields.get("authority"),
       source_title: fields.get("source_title"),
     };
-    const optional = ["edition_id", "source_type", "source_url", "source_version", "language"];
+    const optional = ["source_url", "source_version", "language"];
     optional.forEach((key) => {
       const value = fields.get(key)?.trim();
       if (value) metadata[key] = value;
@@ -281,7 +315,7 @@ export default function App() {
               <input id="gameName" value={gameName} onChange={(e) => setGameName(e.target.value)} placeholder="Catan" required />
             )}
             <label htmlFor="query">Question</label>
-            <textarea id="query" rows="5" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Can I build a road through another player's settlement?" required />
+            <textarea id="query" rows="5" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Can I buy a development card after trading with another player?" required />
             <button type="submit" disabled={chatStatus.type === "loading"}>Ask the arbiter</button>
             <Status value={chatStatus} />
           </form>
@@ -289,7 +323,7 @@ export default function App() {
           {answer && (
             <div className="answer">
               <span className="stamp">RULING</span>
-              <p>{userText(answer.answer)}</p>
+              <p>{bodyText(answer.answer)}</p>
               {answer.sources?.length > 0 && <section className="sources" aria-labelledby="sources-heading">
                 <div className="sources-heading">
                   <span>Rulebook references</span>
@@ -299,16 +333,34 @@ export default function App() {
                   <blockquote key={`${source.source_title}-${index}`}>
                     <div className="source-header">
                       <span className="source-number">{String(index + 1).padStart(2, "0")}</span>
-                      <strong>{userText(source.source_title)}</strong>
+                      <strong>
+                        {sourceUrl(source.source_url) ? (
+                          <a
+                            className="source-title-link"
+                            href={sourceUrl(source.source_url)}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {userText(source.source_title)} ↗
+                          </a>
+                        ) : userText(source.source_title)}
+                      </strong>
                       {source.page && <span className="source-page">Page {userText(source.page)}</span>}
                     </div>
+                    <dl className="source-metadata">
+                      <SourceDetail label="Authority" value={source.authority}>
+                        {String(source.authority ?? "").replace(/^./u, (letter) => letter.toLocaleUpperCase())}
+                      </SourceDetail>
+                      <SourceDetail label="Version" value={source.source_version} />
+                      <SourceDetail label="Document ID" value={source.document_id} />
+                    </dl>
                     {source.section && (
                       <div className="source-section">
                         <span>Section</span>
-                        <strong>{userText(source.section)}</strong>
+                        <strong>{sectionText(source.section)}</strong>
                       </div>
                     )}
-                    {source.excerpt && <p>{excerptText(source.excerpt, source.section)}</p>}
+                    {source.excerpt && <p>{excerptText(source.excerpt, sectionText(source.section))}</p>}
                   </blockquote>
                 ))}
               </section>}
@@ -336,12 +388,8 @@ export default function App() {
               <div><label htmlFor="authority">Authority</label><select id="authority" name="authority"><option value="official">Official</option><option value="unofficial">Unofficial</option></select></div>
               <div><label htmlFor="language">Language</label><input id="language" name="language" defaultValue="en" /></div>
             </div>
-            <div className="two-col">
-              <div><label htmlFor="edition">Edition</label><input id="edition" name="edition_id" placeholder="Optional" /></div>
-              <div><label htmlFor="version">Version</label><input id="version" name="source_version" placeholder="Optional" /></div>
-            </div>
-            <label htmlFor="sourceType">Source type</label>
-            <input id="sourceType" name="source_type" placeholder="official_rulebook" />
+            <label htmlFor="version">Version</label>
+            <input id="version" name="source_version" placeholder="Optional" />
             <label htmlFor="sourceUrl">Source URL</label>
             <input id="sourceUrl" name="source_url" type="url" placeholder="https://… (optional)" />
             <label className="file-picker" htmlFor="file"><span>Choose PDF</span><input id="file" name="file" type="file" accept="application/pdf,.pdf" required /></label>
