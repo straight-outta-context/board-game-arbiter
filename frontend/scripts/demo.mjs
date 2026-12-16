@@ -103,6 +103,7 @@ try {
   await waitForFrontend(server);
   browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  let documentStatusChecks = 0;
 
   await page.route(`${DEMO_API_URL}/**`, async (route) => {
     const request = route.request();
@@ -111,6 +112,38 @@ try {
     if (request.method() === "GET" && path === "/v1/games") {
       await delay(650);
       return json(route, { games: ["Catan", "Carcassonne", "Ticket to Ride"] });
+    }
+
+    if (request.method() === "POST" && path === "/v1/documents") {
+      await delay(900);
+      return json(route, {
+        document_id: "doc_demo_rulebook",
+        status: "awaiting_upload",
+        upload_url: `${DEMO_API_URL}/uploads/doc_demo_rulebook.pdf`,
+        upload_headers: { "Content-Type": "application/pdf" },
+        expires_in: 300,
+      });
+    }
+
+    if (request.method() === "PUT" && path === "/uploads/doc_demo_rulebook.pdf") {
+      await delay(900);
+      return route.fulfill({ status: 200, body: "" });
+    }
+
+    if (request.method() === "POST" && path === "/v1/documents/doc_demo_rulebook/ingestion") {
+      await delay(900);
+      return json(route, { document_id: "doc_demo_rulebook", status: "processing" });
+    }
+
+    if (request.method() === "GET" && path === "/v1/documents/doc_demo_rulebook") {
+      documentStatusChecks += 1;
+      await delay(900);
+      const finished = documentStatusChecks > 1;
+      return json(route, {
+        document_id: "doc_demo_rulebook",
+        status: finished ? "succeeded" : "running",
+        finished,
+      });
     }
 
     if (request.method() === "POST" && path === "/v1/chat") {
@@ -182,8 +215,33 @@ try {
   }
   await page.locator(".answer").scrollIntoViewIfNeeded();
 
-  console.log("First result is visible. Waiting 10 seconds before the next question...");
-  await delay(10_000);
+  console.log("First result is visible. Adding a demo rulebook...");
+  await page.getByLabel("Game name").selectOption("Catan");
+  await delay(headless ? 0 : 700);
+  await page.getByLabel("Source title").click();
+  await page.getByLabel("Source title").pressSequentially("Demo Catan Supplement", {
+    delay: headless ? 0 : 55,
+  });
+  await delay(headless ? 0 : 700);
+  await page.getByLabel("Version").click();
+  await page.getByLabel("Version").pressSequentially("Demo 1.0", {
+    delay: headless ? 0 : 70,
+  });
+  await delay(headless ? 0 : 700);
+  await page.getByLabel("Source URL").click();
+  await page.getByLabel("Source URL").pressSequentially("https://www.catan.com/faq/catan", {
+    delay: headless ? 0 : 35,
+  });
+  await delay(headless ? 0 : 700);
+  await page.getByLabel("Choose PDF").setInputFiles({
+    name: "demo-catan-supplement.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("Offline demo placeholder"),
+  });
+  await delay(headless ? 0 : 1_500);
+  await page.getByRole("button", { name: "Upload rulebook" }).click();
+  await page.getByText("Rulebook ready.", { exact: true }).waitFor();
+  console.log("The demo rulebook is ready.");
 
   console.log("Asking a second rules question...");
   await page.getByLabel("Question").fill("");
