@@ -38,7 +38,7 @@ The deploy workflow builds the site with `npm run build` and uploads it to AWS A
 
 ## Run the offline demo
 
-The demo starts the real frontend, opens it in a visible browser, and types a Catan rules question. After showing a dummy ruling with a rulebook citation, it waits 10 seconds and asks a second question in the same conversation. It intercepts the frontend's API requests inside the demo browser, so it does not need AWS resources, AWS credentials, or an `.env.local` file. Close the browser window to stop the demo.
+The demo starts the real frontend, opens it in a visible browser, and types a Catan rules question. After showing a dummy ruling with a rulebook citation, it fills out the rulebook form, uploads an in-memory placeholder, simulates processing, and asks a second question in the same conversation. It intercepts the frontend's API requests inside the demo browser, so it does not need a real PDF, AWS resources, AWS credentials, or an `.env.local` file. Close the browser window to stop the demo.
 
 From the repository root:
 
