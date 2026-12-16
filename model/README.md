@@ -53,7 +53,7 @@ list_games()
 What to know:
 
 - **What you add:** `request_id` and `conversation_id`. The backend returns the other three fields of the `/v1/chat` response, with `sources` already in the contract's format.
-- **No ruling:** an unknown game or an uncovered question is not an error. `answer` is "I couldn't find a ruling for that question in my sources." and `sources` is `[]`.
+- **No ruling:** an unknown game or an uncovered question is not an error. `answer` is "I couldn't find a ruling for that question in my sources." and `sources` is `[]`. When the passages cover only part of a question, the answer rules on that part and says what the sources do not cover.
 - **Unofficial rulings:** a ruling that rests only on unofficial sources starts with "I found no official ruling in my sources. Unofficial ruling:".
 - **Earlier turns:** `history` takes them as `[{"role": "user" | "assistant", "content": "..."}]`. Nothing stores conversations; `conversation_id` is only passed through.
 - **Errors:** the functions do not validate input. Check `game_name` and `query` yourself. A failed AWS call raises an exception.
@@ -332,7 +332,7 @@ numbers, never the question. `telemetry.py` builds it, and the dashboard and ala
 | `AWS_REGION` | `us-east-1` |
 | `ARBITER_VECTOR_BUCKET` | `bga-dev-vectors` |
 | `ARBITER_VECTOR_INDEX` | `rules-chunks` |
-| `ARBITER_TOP_K` | `5` |
+| `ARBITER_TOP_K` | `10` |
 | `ARBITER_ANSWER_MODEL_ID` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` |
 | `ARBITER_MODEL_VERSION` | Optional exact-version override for local evaluation; production normally uses AppConfig |
 | `ARBITER_MODEL_GROUP` | `bga-rag` |

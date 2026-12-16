@@ -559,7 +559,7 @@ def test_a_version_in_use_sets_the_model_the_prompt_and_the_sampling(version_in_
     assert client.request["modelId"] == "other-model"
     assert "Catan" in client.request["system"][0]["text"]
     assert client.request["inferenceConfig"] == {"maxTokens": 300, "temperature": 0.5}
-    assert config.TOP_K == 5  # a version leaves alone what it does not set
+    assert config.TOP_K == 10  # a version leaves alone what it does not set
 
 
 def test_the_log_line_names_the_version_in_use(version_in_use, fake_backend, caplog):
