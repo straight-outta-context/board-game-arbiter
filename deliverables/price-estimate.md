@@ -1,3 +1,108 @@
-## Indexing queue
+# Monthly price estimate
 
-The encrypted FIFO queue and its dead-letter queue add a small request-based cost. AWS bills SQS for API requests; each send, receive, or delete action counts, and each month includes 1 million free requests. A normal indexing job needs a send, receive, and delete request, with additional receives possible during retries. The queue and Lambda worker run in the same region, so the estimate excludes inter-region data transfer. See [Amazon SQS pricing](https://aws.amazon.com/sqs/pricing/) for the current rates and free-tier terms.
+Board Game Arbiter is a serverless application, so most of its cost grows with use. This estimate covers both the development and production environments in `us-east-1`. The development environment also has the separate evaluation API. Prices are in US dollars and were checked on December 15, 2026. They are estimates, not quotes; AWS can change its prices.
+
+The most useful planning figure is about **$0.005 per rules question**, plus about **$8 per month** for monitoring resources that exist even when nobody uses the application. At the expected class-project usage of 1,000 user questions and 200 evaluation questions per month, the project should cost about **$14 per month** before taxes.
+
+## Usage scenarios
+
+The estimate uses three scenarios so that the result does not depend on one guess about traffic.
+
+| Assumption | Class project | Moderate use | Higher use |
+| --- | ---: | ---: | ---: |
+| User questions per month | 1,000 | 10,000 | 100,000 |
+| Evaluation questions per month | 200 | 1,000 | 5,000 |
+| Rulebooks uploaded per month | 5 | 20 | 100 |
+| Rulebooks retained | 20 | 100 | 500 |
+| Average extracted tokens per rulebook | 100,000 | 100,000 | 100,000 |
+| Average Claude input tokens per question | 3,000 | 3,000 | 3,000 |
+| Average Claude output tokens per question | 300 | 300 | 300 |
+
+The token assumptions include the question, system instructions, and the five retrieved rulebook passages. A real bill should replace these assumptions with the token metrics already recorded by the application.
+
+## Rates used
+
+The deployed answer model is the US cross-region inference profile for Claude Haiku 4.5. Its standard price is $1.10 per million input tokens and $5.50 per million output tokens. Titan Text Embeddings V2 costs $0.02 per million input tokens. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) and [Anthropic's AWS Bedrock price list](https://assets.claude.com/9e03129acc36d31970777d336f969bb53dc84355.pdf#page=7).
+
+The other rates used for the estimate are:
+
+| Service | Rate used | Pricing source |
+| --- | ---: | --- |
+| Lambda requests | $0.20 per million requests | [AWS Lambda pricing](https://aws.amazon.com/lambda/pricing/) |
+| Lambda Arm compute | $0.0000133334 per GB-second | [AWS Lambda pricing](https://aws.amazon.com/lambda/pricing/) |
+| API Gateway HTTP API | $1.00 per million requests | [Amazon API Gateway pricing](https://aws.amazon.com/api-gateway/pricing/) |
+| Step Functions Standard | $0.000025 per state transition | [AWS Step Functions pricing](https://aws.amazon.com/step-functions/pricing/) |
+| S3 Vectors storage | $0.06 per GB-month | [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/) |
+| S3 Vectors writes | $0.20 per GB written | [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/) |
+| S3 Vectors query request | $2.50 per million queries, plus data processed | [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/) |
+| S3 Standard storage | $0.023 per GB-month for the first 50 TB | [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/) |
+| CloudWatch standard alarm | $0.10 per alarm-month | [Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/) |
+| CloudWatch log ingestion | $0.50 per GB | [Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/) |
+| Route 53 basic health check | $0.50 per health check-month | [Amazon Route 53 pricing](https://aws.amazon.com/route53/pricing/) |
+| Route 53 HTTPS health-check option | $1.00 per health check-month | [Amazon Route 53 pricing](https://aws.amazon.com/route53/pricing/) |
+| AppConfig configuration request | $0.0000002 per request | [AWS Systems Manager pricing](https://aws.amazon.com/systems-manager/pricing/) |
+| AppConfig configuration received | $0.0008 per changed configuration delivered | [AWS Systems Manager pricing](https://aws.amazon.com/systems-manager/pricing/) |
+| Amplify Basic plan | $0 per month within its allowances | [AWS Amplify pricing](https://aws.amazon.com/amplify/pricing/) |
+
+SQS includes one million requests per month, and Step Functions includes 4,000 state transitions per month. Those allowances do not expire. See [Amazon SQS pricing](https://aws.amazon.com/sqs/pricing/) and [AWS Step Functions pricing](https://aws.amazon.com/step-functions/pricing/). The totals below do not depend on introductory AWS credits.
+
+## Per-question cost
+
+One question invokes Titan once to embed the question, queries S3 Vectors, calls Claude once, and runs through API Gateway and a 256 MB Lambda. The estimate assumes a 2.5-second Lambda execution.
+
+| Component | Calculation | Cost per question |
+| --- | ---: | ---: |
+| Claude input | 3,000 / 1,000,000 × $1.10 | $0.003300 |
+| Claude output | 300 / 1,000,000 × $5.50 | $0.001650 |
+| Titan question embedding | 100 / 1,000,000 × $0.02 | $0.000002 |
+| Lambda compute and request | 0.25 GB × 2.5 seconds × $0.0000133334, plus request | $0.000009 |
+| API Gateway request | $1.00 / 1,000,000 | $0.000001 |
+| S3 Vectors query request and small-index processing | Rounded allowance | $0.000003 |
+| AppConfig request | Two API calls × $0.0000002 | $0.0000004 |
+| **Total** | | **$0.004965** |
+
+This rounds to **$0.005 per question**, or about **$4.97 per 1,000 questions**. A cold Lambda may receive the current AppConfig document, but configuration delivery is cached by warm Lambda environments and contributes only a few cents at these traffic levels.
+
+## Per-upload cost
+
+One rulebook upload stores the original file, extracts and chunks it in a 1 GB Lambda, embeds the chunks in a 512 MB Lambda, writes vectors, and uses a Standard Step Functions workflow and an SQS FIFO message. The estimate assumes 30 processor seconds, 20 indexer seconds, 100,000 extracted tokens, about 225 chunks, a 10 MB PDF, and no retries.
+
+| Component | Calculation | Cost per upload |
+| --- | ---: | ---: |
+| Titan document embeddings | 100,000 / 1,000,000 × $0.02 | $0.002000 |
+| Processor Lambda | 1 GB × 30 seconds × $0.0000133334 | $0.000400 |
+| Indexer Lambda | 0.5 GB × 20 seconds × $0.0000133334 | $0.000133 |
+| Step Functions | Three transitions × $0.000025 | $0.000075 |
+| SQS, S3 requests, and vector write | Rounded allowance | $0.000300 |
+| **Total processing cost** | | **$0.002908** |
+
+The processing cost rounds to **$0.003 per uploaded rulebook**. Retaining one 10 MB original plus extracted text, chunks, versions, and vectors is estimated at about **$0.001 per rulebook per month**. Storage is deliberately rounded up because PDF and extracted-text sizes vary.
+
+## Fixed monthly cost
+
+Terraform creates one HTTPS Route 53 health check and 13 CloudWatch alarm resources in each environment. The two HTTPS health checks cost $3.00 per month. Several CloudWatch alarms evaluate more than one metric, so the estimate allows $5.00 per month for alarms rather than counting only the 26 alarm resources. The two dashboards and the small number of custom metrics should fit within the CloudWatch free allowance at the estimated usage. Therefore, this estimate uses a conservative **$8.00 fixed monthly monitoring cost**.
+
+Amplify hosting uses the $0 Basic plan. IAM roles, the SageMaker Model Package Group, EventBridge rules, SNS topics without delivered notifications, S3 buckets without stored data, and the AppConfig application do not add a standing hourly charge. They are billed only when an associated priced operation occurs.
+
+## Monthly totals
+
+| Cost category | Class project | Moderate use | Higher use |
+| --- | ---: | ---: | ---: |
+| Questions, including evaluation | $5.96 | $54.62 | $521.33 |
+| Rulebook processing | $0.01 | $0.06 | $0.29 |
+| Retained document and vector storage | $0.02 | $0.10 | $0.50 |
+| Monitoring baseline | $8.00 | $8.00 | $8.00 |
+| Logs, API metadata, and small request charges | $0.10 | $0.50 | $3.00 |
+| Amplify Basic hosting | $0.00 | $0.00 | $0.00 |
+| **Estimated monthly total** | **$14.09** | **$63.28** | **$533.12** |
+| **Planning range** | **$11–$17** | **$51–$76** | **$427–$640** |
+
+The planning range is 20% below and above the calculated total. It covers changes in answer length, Lambda duration, log volume, and document size; it does not cover a model change or an unusual traffic spike.
+
+## What changes the total most
+
+Claude input and output tokens dominate the estimate. Every additional 1,000 input tokens per question adds $1.10 per 1,000 questions, and every additional 100 output tokens per question adds $0.55 per 1,000 questions at the cited Bedrock rates. Uploading and indexing rulebooks is inexpensive by comparison.
+
+The estimate excludes taxes, paid AWS support, a custom domain, retries caused by failures, and internet data transfer outside the Amplify Basic allowance. It also assumes the two environments remain in `us-east-1`, the current models remain unchanged, and the application does not enable provisioned throughput or Lambda provisioned concurrency.
+
+The CloudWatch dashboard already reports estimated Bedrock spend and average tokens per answer. After a representative test month, replace the token, duration, storage, and log assumptions in this document with Cost Explorer and CloudWatch measurements.
