@@ -62,11 +62,11 @@ We also run two full copies of the system: a dev copy for trying changes and a p
 
 **Narration:**
 
-Almost every part is billed per use, so the system costs very little while idle, and a hundred-dollar monthly budget alerts us if spending climbs. Three pieces go beyond what we built in class: S3 Vectors, versioned prompts with a canary release, and Amplify hosting. That is Board Game Arbiter: ask the question, get the ruling, read the rule.
+Almost every part is billed per use. A question costs under a cent, and we estimate under twenty dollars a month at class-project traffic. Three pieces go beyond what we built in class: S3 Vectors, versioned prompts with a canary release, and Amplify hosting. That is Board Game Arbiter: ask the question, get the ruling, read the rule.
 
 ## Before recording
 
 - The dev environment is deployed, and the Catan rulebook is indexed. The [infra README](../infra/README.md) explains how to deploy and how to open the dashboard.
 - The demo question returns a ruling with sources. Try it on the dev site first.
 - A model version is waiting for approval, so section 5 has something to show. The [model README](../model/README.md) explains how to list and approve versions.
-- [architecture.drawio.svg](architecture.drawio.svg) is open in a viewer that can zoom. [architecture.md](architecture.md) explains each part in more detail.
+- [architecture.drawio.svg](architecture.drawio.svg) is open in a viewer that can zoom. [architecture.md](architecture.md) explains each part in more detail. [price-estimate.md](price-estimate.md) has the cost figures.
