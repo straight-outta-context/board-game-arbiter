@@ -1,32 +1,23 @@
 post:
-  operationId: uploadDocument
-  summary: Upload a PDF, plain-text, or HTML document and start ingestion
+  operationId: createDocumentUpload
+  summary: Create a presigned upload URL for a rule document
   tags: [Documents]
   requestBody:
     required: true
     content:
-      multipart/form-data:
+      application/json:
         schema:
-          $ref: ../components/schemas.yaml#/UploadDocumentRequest
-        encoding:
-          metadata:
-            contentType: application/json
-          file:
-            contentType: application/pdf, text/plain, text/html
+          $ref: ../components/schemas.yaml#/CreateDocumentUploadRequest
   responses:
-    "202":
-      description: The document was accepted and ingestion was started.
+    "201":
+      description: A short-lived S3 upload URL was created.
       content:
         application/json:
           schema:
-            $ref: ../components/schemas.yaml#/UploadDocumentResponse
-          example:
-            document_id: doc_001
-            status: processing
+            $ref: ../components/schemas.yaml#/CreateDocumentUploadResponse
     "400":
       $ref: ../components/responses.yaml#/BadRequest
     "415":
       $ref: ../components/responses.yaml#/UnsupportedMediaType
     "500":
       $ref: ../components/responses.yaml#/InternalError
-

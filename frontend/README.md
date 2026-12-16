@@ -5,9 +5,10 @@ A small React/Vite client for the API Gateway routes:
 - `GET /v1/games`
 - `POST /v1/chat`
 - `POST /v1/documents`
+- `POST /v1/documents/{document_id}/ingestion`
 - `GET /v1/documents/{document_id}`
 
-After an upload is accepted, the client polls the document status route every two seconds until processing succeeds or fails.
+The client asks the API for a five-minute presigned URL, uploads the file directly to the existing data bucket's `raw/` prefix, and then calls the ingestion route. This keeps the file out of the API Gateway and Lambda request payload. After ingestion is accepted, the client polls the document status route every two seconds until processing succeeds or fails.
 
 ## Run locally
 

@@ -1,0 +1,32 @@
+post:
+  operationId: startDocumentIngestion
+  summary: Start ingestion after a document has been uploaded to S3
+  tags: [Documents]
+  parameters:
+    - name: document_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^doc_[0-9a-f]{32}$
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas.yaml#/StartDocumentIngestionRequest
+  responses:
+    "202":
+      description: The existing ingestion workflow was started.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas.yaml#/StartDocumentIngestionResponse
+    "400":
+      $ref: ../components/responses.yaml#/BadRequest
+    "404":
+      $ref: ../components/responses.yaml#/NotFound
+    "415":
+      $ref: ../components/responses.yaml#/UnsupportedMediaType
+    "500":
+      $ref: ../components/responses.yaml#/InternalError

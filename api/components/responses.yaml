@@ -11,7 +11,7 @@ NotFound:
       schema:
         $ref: ./schemas.yaml#/ErrorResponse
 UnsupportedMediaType:
-  description: The request or multipart part uses an unsupported content type.
+  description: The request or uploaded file uses an unsupported content type.
   content:
     application/json:
       schema:

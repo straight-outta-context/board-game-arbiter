@@ -77,17 +77,52 @@ GamesResponse:
       items:
         type: string
 
-UploadDocumentRequest:
+CreateDocumentUploadRequest:
   type: object
   additionalProperties: false
-  required: [metadata, file]
+  required: [filename, content_type]
+  properties:
+    filename:
+      type: string
+      minLength: 1
+    content_type:
+      type: string
+      enum: [application/pdf, text/plain, text/html]
+
+CreateDocumentUploadResponse:
+  type: object
+  additionalProperties: false
+  required: [document_id, status, upload_url, upload_headers, expires_in]
+  properties:
+    document_id:
+      type: string
+    status:
+      type: string
+      enum: [awaiting_upload]
+    upload_url:
+      type: string
+      format: uri
+    upload_headers:
+      type: object
+      additionalProperties:
+        type: string
+    expires_in:
+      type: integer
+      minimum: 1
+
+StartDocumentIngestionRequest:
+  type: object
+  additionalProperties: false
+  required: [metadata, filename, content_type]
   properties:
     metadata:
       $ref: "#/DocumentMetadata"
-    file:
+    filename:
       type: string
-      format: binary
-      description: PDF, plain-text, or HTML document to ingest.
+      minLength: 1
+    content_type:
+      type: string
+      enum: [application/pdf, text/plain, text/html]
 
 DocumentMetadata:
   type: object
@@ -150,7 +185,7 @@ SourceType:
   #   - wiki
   #   - other
 
-UploadDocumentResponse:
+StartDocumentIngestionResponse:
   type: object
   additionalProperties: false
   required: [document_id, status]

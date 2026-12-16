@@ -22,7 +22,7 @@ variable "data_bucket_name" {
 }
 
 variable "data_bucket_cors_allowed_origins" {
-  description = "Browser origins allowed to use future presigned upload URLs."
+  description = "Additional browser origins allowed to use presigned upload URLs. The Amplify site is always included."
   type        = list(string)
   default     = ["http://localhost:3000", "http://localhost:5173"]
 }

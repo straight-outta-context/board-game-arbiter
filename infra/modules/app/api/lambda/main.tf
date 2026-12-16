@@ -115,7 +115,7 @@ resource "aws_iam_role_policy" "model_access" {
 data "aws_iam_policy_document" "raw_upload" {
   statement {
     sid       = "UploadRawDocuments"
-    actions   = ["s3:PutObject"]
+    actions   = ["s3:PutObject", "s3:GetObject"]
     resources = ["arn:aws:s3:::${var.raw_bucket_name}/${trim(var.raw_prefix, "/")}/*"]
   }
 
