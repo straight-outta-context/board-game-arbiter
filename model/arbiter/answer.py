@@ -161,13 +161,14 @@ def _answer(game_name, query, history, use_retrieval, settings, log):
     log["retrieved"] = len(passages)
     log["distances"] = [chunk.get("distance") for chunk in passages]
     if not passages:
+        log["no_ruling_reason"] = "no_passages"
         return _response(display_name, NO_RULING)
 
     ruling = _timed(
         log, "generate_ms", generate.generate,
         display_name, query, passages, history, settings,
     )
-    log.update(ruling.get("usage") or {})
+    log.update(ruling.get("usage") or {}, stop_reason=ruling.get("stop_reason"))
     used = []
     used_numbers = []
     for number in ruling["used_passages"]:
@@ -180,6 +181,7 @@ def _answer(game_name, query, history, use_retrieval, settings, log):
     # Nor are sources shown under a reply that says there is no ruling.
     answer = ruling["answer"]
     if not used or NO_RULING in answer:
+        log["no_ruling_reason"] = "declined" if NO_RULING in answer else "uncited"
         return _response(display_name, NO_RULING)
 
     only_unofficial = all(c["metadata"].get("authority") != "official" for c in used)

@@ -266,6 +266,19 @@ def test_no_ruling_unknown_game_and_errors_are_logged_by_outcome(fake_backend, c
     assert lines[2]["error"] == "RuntimeError"
 
 
+def test_each_no_ruling_logs_why(fake_backend, caplog):
+    answer.answer_question("Catan", "q")  # the search finds nothing
+    fake_backend["passages"] = [SETTLEMENTS]
+    fake_backend["ruling"] = {"answer": NO_RULING, "used_passages": [1], "stop_reason": "max_tokens"}
+    answer.answer_question("Catan", "q")
+    fake_backend["ruling"] = {"answer": "Yes.", "used_passages": []}
+    answer.answer_question("Catan", "q")
+
+    lines = logged(caplog)
+    assert [line["no_ruling_reason"] for line in lines] == ["no_passages", "declined", "uncited"]
+    assert lines[1]["stop_reason"] == "max_tokens"
+
+
 # --- prompt and model call --------------------------------------------------
 
 class FakeConverse:
@@ -277,6 +290,7 @@ class FakeConverse:
         return {
             "output": {"message": {"content": self.content}},
             "usage": {"inputTokens": 120, "outputTokens": 30},
+            "stopReason": "tool_use",
         }
 
 
@@ -291,8 +305,9 @@ def test_grounded_prompt_numbers_passages_and_demands_grounding():
         "answer": "No.", "used_passages": [1],
         "passage_excerpts": [{"passage_number": 1, "excerpt": quote}],
         "usage": {"input_tokens": 120, "output_tokens": 30},
+        "stop_reason": "tool_use",
     }
-    system = client.request["system"][0]["text"]
+    system =client.request["system"][0]["text"]
     user = client.request["messages"][-1]["content"][0]["text"]
     assert "Catan" in system and NO_RULING in system
     assert 'number="1" authority="official"' in user
@@ -559,7 +574,7 @@ def test_a_version_in_use_sets_the_model_the_prompt_and_the_sampling(version_in_
     assert client.request["modelId"] == "other-model"
     assert "Catan" in client.request["system"][0]["text"]
     assert client.request["inferenceConfig"] == {"maxTokens": 300, "temperature": 0.5}
-    assert config.TOP_K == 5  # a version leaves alone what it does not set
+    assert config.TOP_K == 10  # a version leaves alone what it does not set
 
 
 def test_the_log_line_names_the_version_in_use(version_in_use, fake_backend, caplog):

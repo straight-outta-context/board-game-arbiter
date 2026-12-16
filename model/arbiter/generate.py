@@ -82,6 +82,7 @@ def generate(game_name, query, passages=None, history=None, settings=None, clien
         "input_tokens": reported.get("inputTokens"),
         "output_tokens": reported.get("outputTokens"),
     }
+    stop_reason = response.get("stopReason")
     for block in response["output"]["message"]["content"]:
         if "toolUse" in block:
             ruling = block["toolUse"]["input"]
@@ -90,5 +91,7 @@ def generate(game_name, query, passages=None, history=None, settings=None, clien
                 "used_passages": ruling.get("used_passages") or [],
                 "passage_excerpts": ruling.get("passage_excerpts") or [],
                 "usage": usage,
+                "stop_reason": stop_reason,
             }
-    return {"answer": NO_RULING, "used_passages": [], "passage_excerpts": [], "usage": usage}
+    return {"answer": NO_RULING, "used_passages": [], "passage_excerpts": [],
+            "usage": usage, "stop_reason": stop_reason}

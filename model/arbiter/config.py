@@ -42,7 +42,10 @@ GROUNDED_RULES = (
     "from that numbered passage. Keep the words in the same order; do not paraphrase, summarize, or add words. "
     "You may omit punctuation or change whitespace, but every quoted word must appear consecutively in the passage. "
     "Before returning, check each quote against its passage and correct any mismatch.\n"
-    f"- If the passages do not answer the question, reply exactly \"{NO_RULING}\" "
+    "- Give a ruling whenever the passages support one, even if you must combine "
+    "passages or apply a stated rule to the player's situation. If they cover only "
+    "part of the question, rule on that part and say what the sources do not cover.\n"
+    f"- Only when no passage bears on the question, reply exactly \"{NO_RULING}\" "
     "and leave used_passages empty. Do not answer from memory."
 )
 
@@ -77,7 +80,7 @@ TOOL_CONFIG = {
 
 VECTOR_BUCKET = os.environ.get("ARBITER_VECTOR_BUCKET", "bga-dev-vectors")
 VECTOR_INDEX = os.environ.get("ARBITER_VECTOR_INDEX", "rules-chunks")
-TOP_K = int(os.environ.get("ARBITER_TOP_K", "5"))
+TOP_K = int(os.environ.get("ARBITER_TOP_K", "10"))
 
 # Maps each ingestion game ID to the display name returned by the API.
 GAMES = json.loads(Path(__file__).with_name("games.json").read_text(encoding="utf-8"))
