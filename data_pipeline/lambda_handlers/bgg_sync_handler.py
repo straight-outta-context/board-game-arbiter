@@ -76,10 +76,24 @@ def _render(item, game):
     return "<html><body><h1>BoardGameGeek game metadata</h1>" + "".join(f"<p>{v}</p>" for v in fields if v) + "</body></html>"
 
 
+def _read_token():
+    """Return the BGG token, or None while the Terraform-created secret has no value."""
+    try:
+        token = secrets.get_secret_value(SecretId=os.environ["BGA_BGG_TOKEN_SECRET_ARN"])["SecretString"]
+    except Exception as exc:
+        if getattr(exc, "response", {}).get("Error", {}).get("Code") == "ResourceNotFoundException":
+            return None
+        raise
+    return token.strip() or None
+
+
 def lambda_handler(event, context):
     bucket = os.environ["BGA_BUCKET"]
     state_machine = os.environ["BGA_INGESTION_STATE_MACHINE_ARN"]
-    token = secrets.get_secret_value(SecretId=os.environ["BGA_BGG_TOKEN_SECRET_ARN"])["SecretString"]
+    token = _read_token()
+    if token is None:
+        print("No BGG API token is stored in the secret yet, so the sync is skipped.")
+        return {"results": [], "skipped": "no_token"}
     results = []
     for game in GAMES:
         root = _fetch_xml(game["bgg_id"], token)

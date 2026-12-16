@@ -7,7 +7,6 @@ module "app" {
 
   environment                      = local.environment
   data_bucket_name                 = var.data_bucket_name
-  bgg_api_token_secret_arn         = var.bgg_api_token_secret_arn
   data_bucket_cors_allowed_origins = var.data_bucket_cors_allowed_origins
   alert_email                      = var.alert_email
   role_alert_emails                = var.role_alert_emails

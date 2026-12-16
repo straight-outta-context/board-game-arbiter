@@ -33,7 +33,6 @@ locals {
 locals {
   indexing_queue_name = "bga-${var.environment}-ingestion-indexing.fifo"
   indexing_dlq_name   = "bga-${var.environment}-ingestion-indexing-dlq.fifo"
-  bgg_sync_enabled    = var.bgg_api_token_secret_arn != null && trimspace(var.bgg_api_token_secret_arn) != ""
 }
 
 resource "aws_s3_bucket" "data_pipeline" {
@@ -128,12 +127,6 @@ variable "pipeline_log_retention_days" {
   description = "CloudWatch log retention for the pipeline Lambdas and state machine."
   type        = number
   default     = 14
-}
-
-variable "bgg_api_token_secret_arn" {
-  description = "Optional Secrets Manager ARN for the approved BGG XML API application token. Set to enable monthly metadata sync."
-  type        = string
-  default     = null
 }
 
 data "aws_region" "current" {}
@@ -328,24 +321,29 @@ resource "aws_lambda_event_source_mapping" "indexing_queue" {
   depends_on       = [aws_iam_role_policy.indexer_access]
 }
 
-# BGG metadata sync is enabled only when an approved application token is configured.
+# BGG metadata sync. Terraform creates the token secret empty, and someone puts the
+# approved token in it by hand, so the token never reaches Terraform state or GitHub.
+# Until then, the monthly run finds no token and exits without doing anything.
+resource "aws_secretsmanager_secret" "bgg_api_token" {
+  name                    = "bga-${var.environment}-bgg-api-token"
+  description             = "Approved BoardGameGeek XML API token for the monthly metadata sync"
+  recovery_window_in_days = 0
+}
+
 resource "aws_iam_role" "bgg_sync" {
-  count              = local.bgg_sync_enabled ? 1 : 0
   name               = "${local.pipeline_name}-bgg-sync"
   assume_role_policy = data.aws_iam_policy_document.pipeline_lambda_assume.json
 }
 
 resource "aws_iam_role_policy_attachment" "bgg_sync_logs" {
-  count      = local.bgg_sync_enabled ? 1 : 0
-  role       = aws_iam_role.bgg_sync[0].name
+  role       = aws_iam_role.bgg_sync.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
 data "aws_iam_policy_document" "bgg_sync_access" {
-  count = local.bgg_sync_enabled ? 1 : 0
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [var.bgg_api_token_secret_arn]
+    resources = [aws_secretsmanager_secret.bgg_api_token.arn]
   }
   statement {
     sid       = "CheckBggSyncStatePrefix"
@@ -372,17 +370,15 @@ data "aws_iam_policy_document" "bgg_sync_access" {
 }
 
 resource "aws_iam_role_policy" "bgg_sync_access" {
-  count  = local.bgg_sync_enabled ? 1 : 0
   name   = "${local.pipeline_name}-bgg-sync-access"
-  role   = aws_iam_role.bgg_sync[0].id
-  policy = data.aws_iam_policy_document.bgg_sync_access[0].json
+  role   = aws_iam_role.bgg_sync.id
+  policy = data.aws_iam_policy_document.bgg_sync_access.json
 }
 
 resource "aws_lambda_function" "bgg_sync" {
-  count            = local.bgg_sync_enabled ? 1 : 0
   function_name    = "${local.pipeline_name}-bgg-sync"
   description      = "Fetches changed BoardGameGeek game metadata monthly"
-  role             = aws_iam_role.bgg_sync[0].arn
+  role             = aws_iam_role.bgg_sync.arn
   handler          = "lambda_handlers.bgg_sync_handler.lambda_handler"
   runtime          = "python3.12"
   architectures    = ["arm64"]
@@ -395,7 +391,7 @@ resource "aws_lambda_function" "bgg_sync" {
     variables = {
       BGA_BUCKET                      = aws_s3_bucket.data_pipeline.bucket
       BGA_INGESTION_STATE_MACHINE_ARN = aws_sfn_state_machine.ingestion.arn
-      BGA_BGG_TOKEN_SECRET_ARN        = var.bgg_api_token_secret_arn
+      BGA_BGG_TOKEN_SECRET_ARN        = aws_secretsmanager_secret.bgg_api_token.arn
     }
   }
 
@@ -403,26 +399,53 @@ resource "aws_lambda_function" "bgg_sync" {
 }
 
 resource "aws_cloudwatch_event_rule" "bgg_sync_monthly" {
-  count               = local.bgg_sync_enabled ? 1 : 0
   name                = "${local.pipeline_name}-bgg-sync-monthly"
   description         = "Refresh selected BGG game metadata on the first day of each month"
   schedule_expression = "cron(0 8 1 * ? *)"
 }
 
 resource "aws_cloudwatch_event_target" "bgg_sync_monthly" {
-  count     = local.bgg_sync_enabled ? 1 : 0
-  rule      = aws_cloudwatch_event_rule.bgg_sync_monthly[0].name
+  rule      = aws_cloudwatch_event_rule.bgg_sync_monthly.name
   target_id = "bgg-metadata-sync"
-  arn       = aws_lambda_function.bgg_sync[0].arn
+  arn       = aws_lambda_function.bgg_sync.arn
 }
 
 resource "aws_lambda_permission" "bgg_sync_eventbridge" {
-  count         = local.bgg_sync_enabled ? 1 : 0
   statement_id  = "AllowEventBridgeBggSync"
   action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.bgg_sync[0].function_name
+  function_name = aws_lambda_function.bgg_sync.function_name
   principal     = "events.amazonaws.com"
-  source_arn    = aws_cloudwatch_event_rule.bgg_sync_monthly[0].arn
+  source_arn    = aws_cloudwatch_event_rule.bgg_sync_monthly.arn
+}
+
+# The sync used to exist only when an ARN was set. These keep dev's existing resources.
+moved {
+  from = aws_iam_role.bgg_sync[0]
+  to   = aws_iam_role.bgg_sync
+}
+moved {
+  from = aws_iam_role_policy_attachment.bgg_sync_logs[0]
+  to   = aws_iam_role_policy_attachment.bgg_sync_logs
+}
+moved {
+  from = aws_iam_role_policy.bgg_sync_access[0]
+  to   = aws_iam_role_policy.bgg_sync_access
+}
+moved {
+  from = aws_lambda_function.bgg_sync[0]
+  to   = aws_lambda_function.bgg_sync
+}
+moved {
+  from = aws_cloudwatch_event_rule.bgg_sync_monthly[0]
+  to   = aws_cloudwatch_event_rule.bgg_sync_monthly
+}
+moved {
+  from = aws_cloudwatch_event_target.bgg_sync_monthly[0]
+  to   = aws_cloudwatch_event_target.bgg_sync_monthly
+}
+moved {
+  from = aws_lambda_permission.bgg_sync_eventbridge[0]
+  to   = aws_lambda_permission.bgg_sync_eventbridge
 }
 
 # ---------------------------------------------------------------------------
