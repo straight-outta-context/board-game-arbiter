@@ -28,15 +28,15 @@ The lookup works on meaning, not keywords. A second model turns each rulebook pa
 
 Amplify hosts the website, and API Gateway receives its requests. A Lambda, a function that runs only when called, does the search and calls Amazon Bedrock, the service that runs both models.
 
-## 4. How a rulebook gets in (2:05 to 2:35)
+## 4. How documents get in (2:05 to 2:43)
 
 **On screen:** the "Add a rulebook" card with a PDF chosen, then the diagram's upload path from the data bucket to the vector bucket.
 
 **Narration:**
 
-Rulebooks get in through the same app. You upload a PDF, and it lands in Amazon S3. That starts a workflow in Step Functions, a service that runs steps in order. One Lambda pulls the text out and cuts it into passages. A queue then hands the job to a second Lambda, which makes the embeddings and saves them in the vector database. When the workflow finishes, the arbiter can cite the new rulebook.
+Rulebooks get in through the same app. You upload a PDF, and it lands in Amazon S3. That starts a workflow in Step Functions, a service that runs steps in order. One Lambda pulls the text out and cuts it into passages. A queue then hands the job to a second Lambda, which makes the embeddings and saves them in the vector database. When the workflow finishes, the arbiter can cite the new rulebook. A monthly sync adds descriptive BoardGameGeek data for selected games; it is unofficial, so rulebooks remain the authority on rules.
 
-## 5. Changing the model safely (2:35 to 3:30)
+## 5. Changing the model safely (2:43 to 3:38)
 
 **On screen:** the diagram's rollout path from GitHub Actions to AppConfig, then the list of model versions with one waiting for approval.
 
@@ -46,7 +46,7 @@ Changing the model is the risky part. A small edit to the instructions we give i
 
 Then comes a canary release. The new version gets ten percent of real questions for two hours, while alarms watch for errors and slow answers. If an alarm fires, all traffic goes back to the old version automatically. Otherwise the new version takes over.
 
-## 6. Watching it, and keeping dev apart from prod (3:30 to 4:10)
+## 6. Watching it, and keeping dev apart from prod (3:38 to 4:18)
 
 **On screen:** the CloudWatch dashboard for the dev environment, scrolling through its sections.
 
@@ -56,7 +56,7 @@ Once it is running, we watch it on a dashboard in CloudWatch, AWS's monitoring s
 
 We also run two full copies of the system: a dev copy for trying changes and a prod copy for users. They live in separate AWS accounts, so a mistake in one cannot touch the other. GitHub deploys both from the same code, with no access keys stored anywhere.
 
-## 7. Cost, scale, and close (4:10 to 4:35)
+## 7. Cost, scale, and close (4:18 to 4:43)
 
 **On screen:** the whole architecture diagram.
 

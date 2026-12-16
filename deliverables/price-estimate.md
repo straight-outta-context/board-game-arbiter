@@ -38,6 +38,8 @@ The other rates used for the estimate are:
 | S3 Standard storage | $0.023 per GB-month for the first 50 TB | [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/) |
 | CloudWatch standard alarm | $0.10 per alarm-month | [Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/) |
 | CloudWatch log ingestion | $0.50 per GB | [Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/) |
+| Secrets Manager secret | $0.40 per secret-month | [AWS Secrets Manager pricing](https://aws.amazon.com/secrets-manager/pricing/) |
+| Secrets Manager API calls | $0.05 per 10,000 calls | [AWS Secrets Manager pricing](https://aws.amazon.com/secrets-manager/pricing/) |
 | Route 53 basic health check | $0.50 per health check-month | [Amazon Route 53 pricing](https://aws.amazon.com/route53/pricing/) |
 | Route 53 HTTPS health-check option | $1.00 per health check-month | [Amazon Route 53 pricing](https://aws.amazon.com/route53/pricing/) |
 | AppConfig configuration request | $0.0000002 per request | [AWS Systems Manager pricing](https://aws.amazon.com/systems-manager/pricing/) |
@@ -84,6 +86,8 @@ Terraform creates one HTTPS Route 53 health check and 13 CloudWatch alarm resour
 
 Amplify hosting uses the $0 Basic plan. IAM roles, the SageMaker Model Package Group, EventBridge rules, SNS topics without delivered notifications, S3 buckets without stored data, and the AppConfig application do not add a standing hourly charge. They are billed only when an associated priced operation occurs.
 
+The optional monthly BGG sync uses one Secrets Manager secret in each enabled environment. Its storage adds $0.40 per month for each enabled environment, plus a small number of secret retrieval and Lambda requests. The scenario totals below include one BGG secret for dev; enabling the sync in prod adds another $0.40 per month. Changed metadata also incurs the normal per-document processing and vector storage costs shown above.
+
 ## Monthly totals
 
 | Cost category | Class project | Moderate use | Higher use |
@@ -92,10 +96,11 @@ Amplify hosting uses the $0 Basic plan. IAM roles, the SageMaker Model Package G
 | Rulebook processing | $0.01 | $0.06 | $0.29 |
 | Retained document and vector storage | $0.02 | $0.10 | $0.50 |
 | Monitoring baseline | $8.00 | $8.00 | $8.00 |
+| BGG token secret (dev) | $0.40 | $0.40 | $0.40 |
 | Logs, API metadata, and small request charges | $0.10 | $0.50 | $3.00 |
 | Amplify Basic hosting | $0.00 | $0.00 | $0.00 |
-| **Estimated monthly total** | **$17.06** | **$90.50** | **$793.03** |
-| **Planning range** | **$14–$20** | **$72–$109** | **$634–$952** |
+| **Estimated monthly total** | **$17.46** | **$90.90** | **$793.43** |
+| **Planning range** | **$14–$21** | **$73–$109** | **$635–$952** |
 
 The planning range is 20% below and above the calculated total. It covers changes in answer length, Lambda duration, log volume, and document size; it does not cover a model change or an unusual traffic spike.
 

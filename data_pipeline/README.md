@@ -83,6 +83,16 @@ Options to discuss:
 
 The frontend checks the execution named after the `document_id` through `GET /v1/documents/<document_id>` until it finishes.
 
+## Monthly BoardGameGeek metadata sync
+
+When an approved BoardGameGeek (BGG) XML API token is configured, an EventBridge schedule invokes a small Lambda on the first day of each month at 08:00 UTC. It fetches BGG XML API2 metadata for Catan (BGG ID 13) and Ticket to Ride: Europe (BGG ID 9209), converts selected fields to HTML, and writes the HTML under `raw/`. It records a content hash in `bgg-state/` and skips unchanged games. Changed documents start the same ingestion state machine used for uploaded rulebooks; the processor, FIFO indexer queue, and vector index remain shared.
+
+The metadata includes descriptive game details and is marked `authority: unofficial`, `source_type: external_game_metadata`, with a BGG citation URL. It is supplementary context; official rulebook material remains authoritative for rules. Requests are made server-side with a delay between games and retries for temporary throttling and service errors. BGG application registration and authorization are required. Store the token as a Secrets Manager secret and pass its ARN as `bgg_api_token_secret_arn` in the dev or prod Terraform environment to enable the schedule. When the ARN is unset, no BGG Lambda or schedule is created. See the [BGG API usage policy](https://boardgamegeek.com/using_the_xml_api) for the current license and usage rules.
+
+The token secret must already exist in the target AWS account and region before Terraform apply. For GitHub deployments, configure the repository Environment variable `BGG_API_TOKEN_SECRET_ARN` in the matching `dev` or `prod` environment; the deploy workflow passes it to Terraform as `bgg_api_token_secret_arn`. The value is the ARN, not the token. For local Terraform applies, add the ARN to that environment's ignored `terraform.tfvars` file, for example `bgg_api_token_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bgg-api-token-AbCdEf"`. The Terraform deploy role needs permission to create or update the Lambda, EventBridge, and IAM resources. The sync Lambda role receives only `secretsmanager:GetSecretValue` for the secret ARN. The token itself stays in Secrets Manager and is not a Terraform value. To add or remove games, update `GAMES` in `data_pipeline/lambda_handlers/bgg_sync_handler.py` using the game's existing ID from `model/arbiter/games.json`.
+
+The first monthly run after enabling the schedule is the first fetch. For an immediate initial sync, invoke the `bga-<env>-ingestion-bgg-sync` Lambda once from the AWS console or CLI. Each changed game starts an ordinary ingestion execution, so inspect the existing Step Functions workflow and indexing dead-letter queue for failures.
+
 ## Build the Lambda package
 
 Both pipeline Lambdas share one ZIP. Build it before `terraform plan` or `apply`. The deploy workflow does this automatically. From the repository root:
