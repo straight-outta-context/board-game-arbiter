@@ -309,6 +309,8 @@ appears in the function's CloudWatch log group.
 |---|---|
 | `event` | Always `answer` |
 | `outcome` | `answered`, `unofficial`, `no_ruling`, `unknown_game`, `baseline` or `error` |
+| `no_ruling_reason` | Why the answer was the no-ruling sentence: `no_passages` (the search returned nothing), `declined` (the model replied with the sentence, or did not call the tool) or `uncited` (the model answered but cited no valid passage) |
+| `stop_reason` | Why Bedrock says the model stopped. `max_tokens` means the reply was cut off. |
 | `game_id`, `question`, `use_retrieval` | What was asked. The question is logged in full. |
 | `retrieved`, `distances` | How many passages the search returned, and how close each was (smaller is closer) |
 | `cited_chunk_ids` | The chunks the ruling relied on |
