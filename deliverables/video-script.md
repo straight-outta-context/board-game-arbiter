@@ -28,25 +28,25 @@ The lookup works on meaning, not keywords. A second model turns each rulebook pa
 
 Amplify hosts the website, and API Gateway receives its requests. A Lambda, a function that runs only when called, does the search and calls Amazon Bedrock, the service that runs both models.
 
-## 4. How documents get in (2:05 to 2:43)
+## 4. How documents get in (2:05 to 2:50)
 
 **On screen:** the "Add a rulebook" card with a PDF chosen, then the diagram's upload path from the data bucket to the vector bucket.
 
 **Narration:**
 
-Rulebooks get in through the same app. You upload a PDF, and it lands in Amazon S3. That starts a workflow in Step Functions, a service that runs steps in order. One Lambda pulls the text out and cuts it into passages. A queue then hands the job to a second Lambda, which makes the embeddings and saves them in the vector database. When the workflow finishes, the arbiter can cite the new rulebook. A monthly sync adds descriptive BoardGameGeek data for selected games; it is unofficial, so rulebooks remain the authority on rules.
+To add a rulebook, you upload a PDF, and it lands in Amazon S3. That starts a workflow in Step Functions, a service that runs steps in order. One Lambda pulls the text out and cuts it into passages. A queue then hands the job to a second Lambda, which makes the embeddings and saves them in the vector database. When the workflow finishes, the arbiter can cite the new rulebook. A monthly sync adds descriptive BoardGameGeek data for selected games; it is unofficial, so rulebooks remain the authority on rules. Its access token is kept in AWS Secrets Manager, a locked store our code reads at run time.
 
-## 5. Changing the model safely (2:43 to 3:38)
+## 5. Changing the model safely (2:50 to 3:40)
 
 **On screen:** the diagram's rollout path from GitHub Actions to AppConfig, then the list of model versions with one waiting for approval.
 
 **Narration:**
 
-Changing the model is the risky part. A small edit to the instructions we give it can make every answer worse, so a new version never goes straight to users. Its instructions are stored in Bedrock Prompt Management, and the version is recorded in SageMaker Model Registry, a catalog of model versions. An automated evaluation asks it a fixed set of questions and scores the answers. A version that scores too low is rejected, and one that passes waits for a person to approve it.
+Changing the model is the risky part. A small edit to the instructions we give it can make every answer worse, so a new version never goes straight to users. Its instructions are stored in Bedrock Prompt Management, and the version is recorded in SageMaker Model Registry, a catalog of model versions. An automated evaluation scores it on a fixed set of questions. A version that passes waits for a person to approve it.
 
 Then comes a canary release. The new version gets ten percent of real questions for two hours, while alarms watch for errors and slow answers. If an alarm fires, all traffic goes back to the old version automatically. Otherwise the new version takes over.
 
-## 6. Watching it, and keeping dev apart from prod (3:38 to 4:18)
+## 6. Watching it, and keeping dev apart from prod (3:40 to 4:20)
 
 **On screen:** the CloudWatch dashboard for the dev environment, scrolling through its sections.
 
@@ -54,15 +54,15 @@ Then comes a canary release. The new version gets ten percent of real questions 
 
 Once it is running, we watch it on a dashboard in CloudWatch, AWS's monitoring service. It shows how long answers take and how often the arbiter finds no ruling, and it emails the teammate responsible when errors, slow answers, or spending cross a limit.
 
-We also run two full copies of the system: a dev copy for trying changes and a prod copy for users. They live in separate AWS accounts, so a mistake in one cannot touch the other. GitHub deploys both from the same code, with no access keys stored anywhere.
+We run two full copies, dev for trying changes and prod for users, in separate AWS accounts, so a mistake in one cannot touch the other. GitHub deploys both from the same code, with no AWS keys stored in GitHub.
 
-## 7. Cost, scale, and close (4:18 to 4:43)
+## 7. Cost, scale, and close (4:20 to 4:45)
 
 **On screen:** the whole architecture diagram.
 
 **Narration:**
 
-Almost every part is billed per use. A question costs under a cent, and we estimate under twenty dollars a month at class-project traffic. Three pieces go beyond what we built in class: S3 Vectors, versioned prompts with a canary release, and Amplify hosting. That is Board Game Arbiter: ask the question, get the ruling, read the rule.
+Almost every part is billed per use. A question costs under a cent, and we estimate under twenty dollars a month at class-project traffic. Four pieces go beyond what we built in class: S3 Vectors, versioned prompts with a canary release, Amplify hosting, and Secrets Manager. That is Board Game Arbiter: ask the question, get the ruling, read the rule.
 
 ## Before recording
 
