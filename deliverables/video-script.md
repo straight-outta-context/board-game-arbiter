@@ -26,7 +26,7 @@ Here is the trick. Chatbots write confident answers, but sometimes they make rul
 
 ## 4. A real system, not just a demo (1:35 to 2:30)
 
-**On screen:** the "Add a rulebook" card, then the list of model versions, then the CloudWatch dashboard for the dev environment.
+**On screen:** the "Add a rulebook" card, then the architecture diagram zoomed in on Model Registry and the canary, then the CloudWatch dashboard for the dev environment.
 
 **Narration:**
 
@@ -46,5 +46,4 @@ Four of us built this as a class project, and it costs less than a cent per ques
 
 - The dev environment is deployed, and the Catan rulebook is indexed. The [infra README](../infra/README.md) explains how to deploy and how to open the dashboard.
 - The demo question returns a ruling with sources. Try it on the dev site first.
-- The [model README](../model/README.md) explains how to list model versions for section 4.
 - [architecture.drawio.svg](architecture.drawio.svg) is open in a viewer that can zoom. [architecture.md](architecture.md) explains each part, and [price-estimate.md](price-estimate.md) has the cost figures.
