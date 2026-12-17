@@ -1,0 +1,23 @@
+post:
+  operationId: createDocumentUpload
+  summary: Create a presigned upload URL for a rule document
+  tags: [Documents]
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas.yaml#/CreateDocumentUploadRequest
+  responses:
+    "201":
+      description: A short-lived S3 upload URL was created.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas.yaml#/CreateDocumentUploadResponse
+    "400":
+      $ref: ../components/responses.yaml#/BadRequest
+    "415":
+      $ref: ../components/responses.yaml#/UnsupportedMediaType
+    "500":
+      $ref: ../components/responses.yaml#/InternalError

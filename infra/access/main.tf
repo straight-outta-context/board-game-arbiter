@@ -13,16 +13,16 @@ module "dev" {
   source    = "../modules/github-deploy-role"
   providers = { aws = aws.dev }
 
-  github_repo        = var.github_repo
-  github_environment = "dev"
+  github_subject_prefix = var.github_subject_prefix
+  github_environment    = "dev"
 }
 
 module "prod" {
   source    = "../modules/github-deploy-role"
   providers = { aws = aws.prod }
 
-  github_repo        = var.github_repo
-  github_environment = "prod"
+  github_subject_prefix = var.github_subject_prefix
+  github_environment    = "prod"
 }
 
 # Lets each deploy role read and write only its own environment's state file in the

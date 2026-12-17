@@ -1,0 +1,238 @@
+# Deploys dev on every push to dev, and prod on every push to main (a merged pull
+# request). The platform engineer can also start it by hand, for example to rebuild
+# prod after a tear down. The tests run first, then Terraform, then the code is deployed.
+
+name: Deploy
+
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# Deploys and tear downs for the same environment wait in line instead of running at
+# the same time.
+concurrency:
+  group: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # Lets the job sign in to AWS with OIDC.
+  contents: read
+
+jobs:
+  # The tests need no AWS access, so they run before the deploy job signs in. A
+  # failing test stops the deploy before anything in AWS changes.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  deploy:
+    needs: tests
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+    env:
+      ENVIRONMENT: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_region: ${{ vars.AWS_REGION }}
+      TF_VAR_expected_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+      # These come from setup.sh. Terraform keeps the emails out of the logs.
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_role_alert_emails: ${{ secrets.ROLE_ALERT_EMAILS || '{}' }}
+      TF_VAR_monthly_budget_usd: ${{ vars.MONTHLY_BUDGET_USD || '100' }}
+      # The ARN is environment-scoped in GitHub and points to the token stored in AWS Secrets Manager.
+      TF_VAR_bgg_api_token_secret_arn: ${{ vars.BGG_API_TOKEN_SECRET_ARN }}
+      # The evaluation's pass mark. The evaluation step and the pass-rate alarm both read it.
+      TF_VAR_evaluation_pass_mark: "0.90"
+
+    steps:
+      - name: Stop if someone else started this by hand
+        if: github.event_name == 'workflow_dispatch' && github.actor != vars.PLATFORM_ENGINEER
+        run: |
+          echo "Only ${{ vars.PLATFORM_ENGINEER }} can start a deploy by hand." >&2
+          exit 1
+
+      # Full history, so the model check below can compare against where the push
+      # started, however many commits it brought in.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false # Lets later steps read terraform output directly.
+
+      # Terraform deploys this ZIP as the data pipeline's processor and indexer Lambdas.
+      - name: Build the data pipeline Lambda package
+        run: python data_pipeline/build_lambda.py
+
+      - name: Terraform
+        working-directory: infra/environments/${{ env.ENVIRONMENT }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="use_lockfile=true"
+          terraform apply -input=false -auto-approve
+
+      # Seed only the isolated evaluation index. The live application always
+      # queries rules-chunks, including in prod.
+      - name: Index the isolated evaluation corpus
+        run: |
+          TF="terraform -chdir=infra/environments/$ENVIRONMENT"
+          export AWS_REGION="${{ vars.AWS_REGION }}"
+          export ARBITER_VECTOR_BUCKET="$($TF output -raw vector_bucket_name)"
+          export ARBITER_VECTOR_INDEX="$($TF output -raw evaluation_vector_index_name)"
+          export PYTHONPATH="model"
+
+          python -m pip install -r model/requirements.txt
+          python -m arbiter.index evaluation/sample_chunks.jsonl
+
+          if [ "$ENVIRONMENT" = "dev" ]; then
+            EVAL_ENDPOINT="$($TF output -raw evaluation_api_endpoint)"
+            {
+              echo "## Dev evaluation API"
+              echo
+              echo "\`$EVAL_ENDPOINT\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Compares every commit the push brought in, not only the last one. Frontend-only
+      # Pushes publish a model candidate only when model or evaluation inputs changed. A
+      # run started by hand, or a push with no earlier commit to compare against, evaluates.
+      - name: Detect model or evaluation changes
+        id: model_changes
+        shell: bash
+        env:
+          PUSH_START: ${{ github.event.before }}
+        run: |
+          if [ -z "$PUSH_START" ] || ! git cat-file -e "$PUSH_START^{commit}" 2>/dev/null; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            MODEL_CHANGES=$(git diff --name-only "$PUSH_START" HEAD | \
+              grep -E '^(model/(arbiter|dev)/|model/requirements[^/]*\.txt$|evaluation/)' | \
+              grep -Ev '(^|/)README\.md$|^evaluation/evaluation_results/' || true)
+            if [ -n "$MODEL_CHANGES" ]; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Publish, register, and evaluate model candidate
+        id: model_release
+        if: steps.model_changes.outputs.changed == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          TF="terraform -chdir=infra/environments/$ENVIRONMENT"
+          export AWS_REGION="${{ vars.AWS_REGION }}"
+          export PYTHONPATH="model"
+          export ARBITER_VECTOR_BUCKET="$($TF output -raw vector_bucket_name)"
+          export ARBITER_VECTOR_INDEX="$($TF output -raw evaluation_vector_index_name)"
+
+          PROMPT_JSON=$(python -m dev.prompt --name "bga-$ENVIRONMENT-rag")
+          PROMPT_ARN=$(python -c 'import json,sys; print(json.load(sys.stdin)["prompt_arn"])' <<< "$PROMPT_JSON")
+          PROMPT_SHA=$(python -c 'import json,sys; print(json.load(sys.stdin)["prompt_sha256"])' <<< "$PROMPT_JSON")
+          REGISTERED=$(python -m dev.registry register \
+            --prompt-arn "$PROMPT_ARN" \
+            --prompt-sha256 "$PROMPT_SHA" \
+            --git-commit "$GITHUB_SHA" \
+            --note "GitHub $GITHUB_REF_NAME $GITHUB_SHA")
+          VERSION=$(sed -n 's/^Registered version \([0-9][0-9]*\).*/\1/p' <<< "$REGISTERED")
+          test -n "$VERSION"
+          export ARBITER_MODEL_VERSION="$VERSION"
+          reject_failed_candidate() {
+            STATUS=$?
+            if [ "$STATUS" -ne 0 ]; then
+              python -m dev.registry reject "$VERSION" || true
+            fi
+            exit "$STATUS"
+          }
+          trap reject_failed_candidate EXIT
+
+          REPORT_MARKER=$(mktemp)
+          set +e
+          python evaluation/evaluation_harness.py --local \
+            --suite quality --suite source-injection --fail-under "$TF_VAR_evaluation_pass_mark"
+          EVAL_STATUS=$?
+          set -e
+
+          REPORT=$(find evaluation/evaluation_results -name 'rag_evaluation_*.json' \
+            -newer "$REPORT_MARKER" -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)
+          test -n "$REPORT"
+          DATA_BUCKET="$($TF output -raw data_bucket_name)"
+          REPORT_URI="s3://$DATA_BUCKET/evaluations/model-$VERSION/$(basename "$REPORT")"
+          aws s3 cp "$REPORT" "$REPORT_URI"
+          python -m dev.registry record "$VERSION" "$REPORT" --report-uri "$REPORT_URI"
+
+          # Publish the pass rate so the pass-rate alarm and the dashboard can show it.
+          PASS_RATE=$(python -c 'import json,sys; r=json.load(open(sys.argv[1]))["summary"]["pass_rate"]; print("" if r is None else r)' "$REPORT")
+          if [ -n "$PASS_RATE" ]; then
+            aws cloudwatch put-metric-data --namespace BGA/Evaluation --metric-name PassRate \
+              --dimensions "Environment=$ENVIRONMENT" --value "$PASS_RATE" --unit None
+          fi
+
+          if [ "$EVAL_STATUS" -ne 0 ]; then
+            exit "$EVAL_STATUS"
+          fi
+
+          {
+            echo "## Model candidate"
+            echo
+            echo "Registry version **$VERSION** passed evaluation and is awaiting approval."
+            echo
+            echo "Prompt: \`$PROMPT_ARN\`"
+            echo
+            echo "Report: \`$REPORT_URI\`"
+            echo
+            echo "To approve it, run the [Approve model workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/approve-model.yml) from the \`$GITHUB_REF_NAME\` branch with environment \`$ENVIRONMENT\` and version \`$VERSION\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          trap - EXIT
+
+      - uses: actions/setup-node@v7
+        if: hashFiles('frontend/package.json') != ''
+        with:
+          node-version: 22
+
+      - name: Build and deploy the frontend to Amplify
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          TF="terraform -chdir=infra/environments/$ENVIRONMENT"
+          API_URL=$($TF output -raw api_endpoint)
+          APP_ID=$($TF output -raw amplify_app_id)
+          SITE_URL=$($TF output -raw site_url)
+
+          cd frontend
+          npm ci
+          VITE_API_BASE_URL="$API_URL" npm run build
+          (cd dist && zip -qr ../dist.zip .)
+
+          # Amplify takes a zip upload, then publishes it.
+          read -r JOB_ID UPLOAD_URL <<< "$(aws amplify create-deployment \
+            --app-id "$APP_ID" --branch-name "$ENVIRONMENT" \
+            --query '[jobId, zipUploadUrl]' --output text)"
+          curl --fail --silent --show-error -T dist.zip "$UPLOAD_URL"
+          aws amplify start-deployment --app-id "$APP_ID" --branch-name "$ENVIRONMENT" --job-id "$JOB_ID"
+
+          {
+            echo "## Frontend"
+            echo
+            echo "[$SITE_URL]($SITE_URL)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # A rejected candidate must not prevent an otherwise valid frontend from
+      # deploying, but the workflow should still report the model-release failure.
+      - name: Report model release failure
+        if: always() && steps.model_release.outcome == 'failure'
+        run: |
+          echo "The frontend deployment was allowed to finish, but the model candidate failed evaluation." >&2
+          exit 1

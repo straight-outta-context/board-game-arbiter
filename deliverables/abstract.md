@@ -1,0 +1,1 @@
+Board Game Arbiter helps players settle questions about board and card game rules. Ask a question in the web app, and it searches the game's rulebook and supporting game metadata to provide a clear answer with citations, so players can check the source for themselves. Rulebooks remain authoritative for rules, while metadata adds context about supported games.
